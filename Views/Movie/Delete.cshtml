@@ -1,0 +1,9 @@
+@model Movie
+
+<h2>Supprimer le film</h2>
+<p>Voulez-vous vraiment supprimer <strong>@Model.Name</strong> (@Model.Genre?.Name) ?</p>
+
+<form asp-action="Delete" asp-route-id="@Model.Id" method="post">
+    <button type="submit" class="btn btn-danger">Supprimer</button>
+    <a asp-action="Index">Annuler</a>
+</form>

@@ -1,0 +1,34 @@
+@model List<Review>
+@{ var movie = (Movie)ViewBag.Movie; }
+
+<h2>Avis : @movie.Name</h2>
+
+<form asp-action="Create" method="post" class="mb-4">
+    <input type="hidden" name="movieId" value="@movie.Id" />
+    <div class="mb-2">
+        <label class="form-label">Note (1 à 5)</label>
+        <input type="number" name="rating" min="1" max="5" value="5" class="form-control" />
+    </div>
+    <div class="mb-2">
+        <label class="form-label">Commentaire</label>
+        <textarea name="comment" class="form-control"></textarea>
+    </div>
+    <div class="mb-2">
+        <label class="form-label">Étiquettes (séparées par des virgules)</label>
+        <input name="tags" class="form-control" />
+    </div>
+    <button type="submit" class="btn btn-primary">Ajouter l'avis</button>
+    <a asp-controller="Movie" asp-action="Index">Retour aux films</a>
+</form>
+
+@foreach (var r in Model)
+{
+    <div class="border rounded p-2 mb-2">
+        <strong>@r.Rating/5</strong> — @r.Comment<br />
+        @foreach (var t in r.Tags)
+        {
+            <span class="badge bg-secondary me-1">@t</span>
+        }
+        <small class="text-muted">@r.CreatedAt.ToString("g")</small>
+    </div>
+}

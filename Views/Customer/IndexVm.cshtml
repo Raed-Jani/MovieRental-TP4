@@ -1,0 +1,15 @@
+@model IEnumerable<CinemaApp.ViewModels.CustomerListItem>
+
+<h2>Clients (ViewModel)</h2>
+<table class="table">
+    <tr><th>Nom</th><th>Email</th><th>Abonnement</th><th>Remise</th></tr>
+    @foreach (var c in Model)
+    {
+        <tr>
+            <td>@c.Name</td>
+            <td>@c.Email</td>
+            <td>@c.Membership</td>
+            <td>@c.Discount %</td>
+        </tr>
+    }
+</table>

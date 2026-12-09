@@ -1,0 +1,35 @@
+@model CinemaApp.Models.Customer
+
+<h2>Nouveau client</h2>
+
+@if (ViewBag.Errors != null)
+{
+    <div class="text-danger">
+        <ul>
+            @foreach (string error in ViewBag.Errors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    </div>
+}
+
+<form asp-action="Create" method="post">
+    <div class="form-group">
+        <label asp-for="Name"></label>
+        <input asp-for="Name" class="form-control" />
+        <span asp-validation-for="Name" class="text-danger"></span>
+    </div>
+    <div class="form-group">
+        <label asp-for="Email"></label>
+        <input asp-for="Email" class="form-control" />
+        <span asp-validation-for="Email" class="text-danger"></span>
+    </div>
+    <div class="form-group">
+        <label asp-for="MembershipTypeId">Type d'abonnement</label>
+        <select asp-for="MembershipTypeId" class="form-control" asp-items="@ViewBag.Memberships"></select>
+        <span asp-validation-for="MembershipTypeId" class="text-danger"></span>
+    </div>
+    <button type="submit" class="btn btn-primary mt-2">Create</button>
+    <a asp-action="Index">Back to List</a>
+</form>

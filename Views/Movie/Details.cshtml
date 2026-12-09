@@ -1,0 +1,37 @@
+@model CinemaApp.ViewModels.MovieDetailsViewModel
+
+<h2>Détails du film</h2>
+<p><strong>Id:</strong> @Model.Movie.Id</p>
+<p><strong>Nom:</strong> @Model.Movie.Name</p>
+<p><strong>Genre:</strong> @Model.Movie.Genre?.Name</p>
+<a asp-action="Index">Retour</a>
+
+@if (TempData["Error"] != null) { <div class="alert alert-danger">@TempData["Error"]</div> }
+@if (TempData["Success"] != null) { <div class="alert alert-success">@TempData["Success"]</div> }
+
+@if (Model.Movie.IsAvailable)
+{
+    <form asp-action="Rent" asp-route-id="@Model.Movie.Id" method="post">
+        <select name="customerId" asp-items="Model.Customers" class="form-control"></select>
+        <button class="btn btn-primary">Louer</button>
+    </form>
+}
+
+<h4>Note moyenne : @Model.AverageRating.ToString("0.0") / 5</h4>
+@foreach (var r in Model.Reviews)
+{
+    <div class="border p-2 mb-2">
+        <strong>@r.Author</strong> – @r.Rating/5
+        <p>@r.Comment</p>
+        @foreach (var t in r.Tags) { <span class="badge bg-secondary">@t</span> }
+    </div>
+}
+
+<h5>Donner un avis</h5>
+<form asp-action="AddReview" asp-route-id="@Model.Movie.Id" method="post">
+    <input asp-for="NewReview.Author" class="form-control" placeholder="Votre nom" required />
+    <input asp-for="NewReview.Rating" type="number" min="1" max="5" class="form-control" required />
+    <textarea asp-for="NewReview.Comment" class="form-control"></textarea>
+    <input name="NewReview.Tags" class="form-control" placeholder="tags séparés par des virgules" />
+    <button class="btn btn-success">Envoyer</button>
+</form>

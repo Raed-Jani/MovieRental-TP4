@@ -1,0 +1,57 @@
+@model MovieIndexViewModel
+
+<h2>Films</h2>
+<p><a asp-action="Create">Nouveau film</a></p>
+
+<table class="table">
+    <thead>
+        <tr>
+            <th>Id</th>
+            <th>
+                <a asp-action="Index"
+                   asp-route-sortOrder="@(Model.SortOrder == "name_desc" ? "name" : "name_desc")"
+                   asp-route-pageSize="@Model.PageSize">Nom</a>
+                @(Model.SortOrder == "name_desc" ? "▼" : (Model.SortOrder is null or "name" ? "▲" : ""))
+            </th>
+            <th>
+                <a asp-action="Index"
+                   asp-route-sortOrder="@(Model.SortOrder == "genre" ? "genre_desc" : "genre")"
+                   asp-route-pageSize="@Model.PageSize">Genre</a>
+                @(Model.SortOrder == "genre" ? "▲" : (Model.SortOrder == "genre_desc" ? "▼" : ""))
+            </th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+    @foreach (var m in Model.Movies)
+    {
+        <tr>
+            <td>@m.Id</td>
+            <td>@m.Name</td>
+            <td>@m.Genre?.Name</td>
+            <td>
+                <a asp-action="Details" asp-route-id="@m.Id">Détails</a> |
+                <a asp-action="Edit" asp-route-id="@m.Id">Modifier</a> |
+                <a asp-action="Delete" asp-route-id="@m.Id">Supprimer</a>
+                | <a asp-controller="Review" asp-action="Index" asp-route-movieId="@m.Id">Avis</a>
+            </td>
+        </tr>
+    }
+    </tbody>
+</table>
+
+<nav class="d-flex align-items-center gap-3">
+    <a class="btn btn-outline-secondary @(Model.HasPrevious ? "" : "disabled")"
+       asp-action="Index"
+       asp-route-sortOrder="@Model.SortOrder"
+       asp-route-page="@(Model.Page - 1)"
+       asp-route-pageSize="@Model.PageSize">Précédent</a>
+
+    <span>Page @Model.Page / @Model.TotalPages</span>
+
+    <a class="btn btn-outline-secondary @(Model.HasNext ? "" : "disabled")"
+       asp-action="Index"
+       asp-route-sortOrder="@Model.SortOrder"
+       asp-route-page="@(Model.Page + 1)"
+       asp-route-pageSize="@Model.PageSize">Suivant</a>
+</nav>
