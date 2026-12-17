@@ -155,3 +155,58 @@ Une version naïve ferait une requête pour les locations (1), puis une requête
 Ma version en fait **toujours 2**, quel que soit le nombre de locations, parce que le `Contains` regroupe tous les identifiants dans une seule requête. Le journal EF Core le confirme : pour un appel à `GetRentalHistoryAsync`, on observe exactement deux commandes, l'une sur `[rental].[Rentals]` et l'autre sur `[Movies]`.
 
 **Limite.** Cette stratégie n'est pas atomique ni cohérente entre les deux bases : un film peut être supprimé entre les deux requêtes. Ici, c'est sans gravité, car la requête est en lecture seule et le cas du film manquant est géré.
+### Q5 : `MovieService` enregistré en singleton (captive dependency)
+
+**Ce que j'ai observé.**
+
+En remplaçant `AddScoped<IMovieService, MovieService>()` par `AddSingleton<IMovieService, MovieService>()`, l'application refuse de démarrer en environnement Development :
+
+```
+System.AggregateException: Some services are not able to be constructed
+(Error while validating the service descriptor 'ServiceType: CinemaApp.Services.IMovieService
+Lifetime: Singleton ImplementationType: CinemaApp.Services.MovieService':
+Cannot consume scoped service 'CinemaApp.Repositories.IMovieRepository'
+from singleton 'CinemaApp.Services.IMovieService'.)
+```
+
+![Erreur au démarrage](docs/q5-demarrage.png)
+
+**Explication : la *captive dependency*.**
+
+Une dépendance « captive » apparaît quand un service à longue durée de vie (ici un singleton, créé une seule fois pour toute l'application) reçoit dans son constructeur un service à durée de vie plus courte (ici `IMovieRepository`, donc `ApplicationDbContext`, tous deux *scoped*, c'est-à-dire créés une fois par requête HTTP). Le singleton garde sa référence pour toujours : le service scoped est « capturé » et sa durée de vie est prolongée de force jusqu'à celle du singleton. Le `DbContext` créé lors de la première requête serait alors réutilisé par **toutes** les requêtes suivantes, jusqu'à l'arrêt de l'application.
+
+**Pourquoi c'est dangereux.**
+
+Un `DbContext` est conçu pour une unité de travail courte et n'est **pas thread-safe** :
+
+- des requêtes simultanées utiliseraient la même instance en parallèle, ce qui provoque des erreurs aléatoires ;
+- son *change tracker* accumule indéfiniment les entités chargées (fuite mémoire) et continue de servir des données **périmées** ;
+- les modifications en attente d'un utilisateur pourraient être enregistrées par le `SaveChangesAsync()` d'un autre ;
+- la connexion à la base reste retenue tant que l'application tourne.
+
+**Reproduction du comportement.**
+
+La détection est faite par la validation des durées de vie, active par défaut seulement en Development (`ValidateScopes` et `ValidateOnBuild`). Pour voir l'effet réel, je l'ai désactivée temporairement (`UseDefaultServiceProvider`), puis j'ai envoyé 20 requêtes simultanées sur `/Movie` depuis la console du navigateur :
+
+```javascript
+await Promise.all(Array.from({length: 20}, () => fetch('/Movie').then(r => r.status)))
+```
+
+- avec le singleton : **5 réponses `500` sur 20**, les 15 autres en `200`. Le résultat varie d'un essai à l'autre, car l'erreur dépend du chevauchement des requêtes ;
+- avec `AddScoped` : 20 réponses `200`.
+
+![20 requêtes simultanées avec le singleton](docs/q5-20requetes.png)
+
+Exception relevée dans le terminal :
+
+```
+System.InvalidOperationException: A second operation was started on this context
+instance before a previous operation completed. This is usually caused by different
+threads concurrently using the same instance of DbContext.
+```
+
+**Conclusion et règle retenue.**
+
+Un service ne doit dépendre que de services de durée de vie **égale ou plus longue** que la sienne (singleton → singleton ; scoped → scoped ou singleton ; transient → n'importe lequel). `MovieService`, qui dépend d'un `DbContext` scoped, doit donc être *scoped*. À l'inverse, `ReviewRepository` peut rester singleton, car il ne contient qu'un `MongoClient`, conçu pour être partagé et thread-safe, et ne dépend d'aucun service scoped.
+
+En production, la validation des scopes est désactivée par défaut : l'erreur ne serait pas signalée au démarrage, et c'est au développeur de respecter cette règle.
