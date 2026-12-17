@@ -18,7 +18,7 @@ builder.Services.AddDbContext<RentalDbContext>(options =>
 
 
 builder.Services.AddScoped(typeof(IGenericRepository<,>), typeof(GenericRepository<,>));
-
+builder.Services.AddScoped(typeof(IUnitOfWork<>), typeof(UnitOfWork<>));
 builder.Services.AddSingleton<ReviewService>();
 builder.Services.AddScoped<RentalService>();
 
