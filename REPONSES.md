@@ -52,3 +52,36 @@ Le paramètre `TContext` garde une seule implémentation, une seule ligne d'enre
 **Vérification**
 
 Après correction, la page `/Movie` s'affiche normalement et l'injection de `IGenericRepository<Movie, ApplicationDbContext>` est résolue.
+### Q2 : Où appeler `SaveChangesAsync()` ?
+
+Trois emplacements sont possibles :
+
+- **Dans le repository** : chaque opération (`AddAsync`, `Update`...) serait enregistrée immédiatement, donc dans sa propre transaction. Un service qui enchaîne deux écritures (par exemple ajouter un film puis modifier un genre) ne peut plus garantir que les deux réussissent ensemble : si la seconde échoue, la première est déjà en base.
+- **Dans le service** : cela permet de grouper les écritures, mais le service doit alors connaître le `DbContext`, ce qui viole la règle Controller → Service → Repository → DbContext.
+- **Dans une classe dédiée (Unit of Work)** : c'est l'option retenue.
+
+Le repository se contente de préparer les changements (`Add`, `Update`, `Remove` ne touchent pas la base). Le service orchestre plusieurs opérations puis appelle une seule fois `SaveChangesAsync()` via `IUnitOfWork<TContext>`, ce qui envoie tous les changements en une seule transaction : tout réussit ou tout échoue.
+
+Cela fonctionne car le `DbContext` est enregistré en *scoped* : le repository et l'Unit of Work reçoivent la même instance pendant une requête, donc le `SaveChangesAsync` valide les changements préparés par le repository.
+
+```csharp
+public class UnitOfWork<TContext> : IUnitOfWork<TContext> where TContext : DbContext
+{
+    private readonly TContext _context;
+    public UnitOfWork(TContext context) => _context = context;
+    public Task<int> SaveChangesAsync(CancellationToken ct = default)
+        => _context.SaveChangesAsync(ct);
+}
+```
+
+Comme la solution a deux contextes (Q1), il y a un Unit of Work par contexte (`IUnitOfWork<ApplicationDbContext>`, `IUnitOfWork<RentalDbContext>`). **Limite :** cela ne rend pas atomique une opération qui touche les deux bases à la fois (voir Q8 et Q10).
+### Q3 : Pourquoi `IReviewRepository` n'hérite-t-il pas d'`IGenericRepository<T>` ?
+
+Les avis sont stockés dans MongoDB, qui n'a ni `DbContext`, ni `DbSet`, ni suivi des modifications (*change tracking*). `IGenericRepository<T, TContext>` est conçu pour EF Core, et en hériter pose plusieurs problèmes :
+
+1. **Contrainte de type impossible** : `TContext` est contraint par `where TContext : DbContext`. Il n'existe aucun `DbContext` pour MongoDB, donc l'interface ne peut tout simplement pas être instanciée pour les avis.
+2. **Sémantique différente** : `Update(T)` et `Remove(T)` ne font que marquer une entité suivie par EF, et le changement n'est écrit qu'au `SaveChangesAsync()` (Unit of Work, Q2). Avec MongoDB, chaque opération (`InsertOneAsync`, `DeleteOneAsync`...) est envoyée immédiatement et il n'y a pas de suivi. De même, `Query()` retourne un `IQueryable` traduit en SQL, alors que le driver MongoDB utilise ses propres filtres et pipelines d'agrégation.
+3. **Principe de substitution de Liskov** (et ségrégation des interfaces) : hériter obligerait à implémenter des méthodes qui n'ont pas de sens pour MongoDB, par exemple en levant `NotSupportedException`. Une interface qui promet des opérations qu'elle ne peut pas tenir est un mauvais contrat.
+4. **Besoins différents** : l'accès aux avis est spécifique (avis d'un film, insertion, moyenne par agrégation) et n'a pas besoin du CRUD générique. De plus, l'identifiant d'un document MongoDB (`ObjectId`) n'est pas du même type que les clés `int`/`Guid` du reste de l'application.
+
+`IReviewRepository` est donc une interface indépendante, avec seulement les opérations utiles. Elle garde la même **règle d'architecture** (le service dépend d'une abstraction, jamais du client MongoDB directement), sans prétendre être un repository EF Core.

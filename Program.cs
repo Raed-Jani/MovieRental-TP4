@@ -19,7 +19,9 @@ builder.Services.AddDbContext<RentalDbContext>(options =>
 
 builder.Services.AddScoped(typeof(IGenericRepository<,>), typeof(GenericRepository<,>));
 builder.Services.AddScoped(typeof(IUnitOfWork<>), typeof(UnitOfWork<>));
-builder.Services.AddSingleton<ReviewService>();
+builder.Services.AddScoped<IMovieRepository, MovieRepository>();
+builder.Services.AddSingleton<IReviewRepository, ReviewRepository>();
+builder.Services.AddScoped<ReviewService>();
 builder.Services.AddScoped<RentalService>();
 
 var app = builder.Build();

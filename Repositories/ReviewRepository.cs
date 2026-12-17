@@ -1,12 +1,13 @@
 using CinemaApp.Models;
 using MongoDB.Driver;
 
-namespace CinemaApp.Services;
+namespace CinemaApp.Repositories;
 
-public class ReviewService
+public class ReviewRepository : IReviewRepository
 {
     private readonly IMongoCollection<Review> _col;
-    public ReviewService(IConfiguration cfg)
+
+    public ReviewRepository(IConfiguration cfg)
     {
         var client = new MongoClient(cfg["Mongo:ConnectionString"]);
         _col = client.GetDatabase(cfg["Mongo:DatabaseName"]).GetCollection<Review>("reviews");
