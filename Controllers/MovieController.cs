@@ -5,6 +5,7 @@ using CinemaApp.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
 using Microsoft.EntityFrameworkCore;
+using CinemaApp.Repositories;
 
 namespace CinemaApp.Controllers;
 
@@ -14,13 +15,16 @@ public class MovieController : Controller
     private readonly RentalDbContext _rentalDb;
     private readonly RentalService _rentalService;
     private readonly ReviewService _reviews;
+    private readonly IGenericRepository<Movie, ApplicationDbContext> _repo;
 
-    public MovieController(ApplicationDbContext db, RentalDbContext rentalDb, RentalService rentalService, ReviewService reviews)
+   public MovieController(ApplicationDbContext db, RentalDbContext rentalDb, RentalService rentalService,
+    ReviewService reviews, IGenericRepository<Movie, ApplicationDbContext> repo)
     {
         _db = db;
         _rentalDb = rentalDb;
         _rentalService = rentalService;
         _reviews = reviews;
+        _repo = repo;
     }
 
     public async Task<IActionResult> Index(string? sortOrder, int page = 1, int pageSize = 5)
@@ -158,5 +162,6 @@ public class MovieController : Controller
     private async Task LoadGenres(Guid? selectedGenreId = null) =>
         ViewBag.Genres = new SelectList(
             await _db.Genres.AsNoTracking().OrderBy(g => g.Name).ToListAsync(), "Id", "Name", selectedGenreId);
+
 
 }

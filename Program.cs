@@ -1,6 +1,7 @@
 using CinemaApp.Data;
 using Microsoft.EntityFrameworkCore;
 using CinemaApp.Services;
+using CinemaApp.Repositories;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +15,9 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 builder.Services.AddDbContext<RentalDbContext>(options =>
     options.UseSqlServer(
         builder.Configuration.GetConnectionString("DefaultConnection2")));
+
+
+builder.Services.AddScoped(typeof(IGenericRepository<,>), typeof(GenericRepository<,>));
 
 builder.Services.AddSingleton<ReviewService>();
 builder.Services.AddScoped<RentalService>();
