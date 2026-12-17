@@ -7,4 +7,5 @@ public interface IMovieRepository : IGenericRepository<Movie, ApplicationDbConte
 {
     Task<IEnumerable<Movie>> GetByGenreAsync(Guid genreId);
     Task<IEnumerable<Movie>> GetAvailableAsync();
+    void SetOriginalRowVersion(Movie movie, byte[]? rowVersion);
 }

@@ -19,4 +19,6 @@ public class MovieRepository : GenericRepository<Movie, ApplicationDbContext>, I
             .Include(m => m.Genre)   
             .Where(m => m.IsAvailable)
             .ToListAsync();
+    public void SetOriginalRowVersion(Movie movie, byte[]? rowVersion)
+    => _context.Entry(movie).Property(m => m.RowVersion).OriginalValue = rowVersion;
 }

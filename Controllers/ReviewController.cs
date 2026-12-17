@@ -1,25 +1,23 @@
-using CinemaApp.Data;
 using CinemaApp.Models;
 using CinemaApp.Services;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace CinemaApp.Controllers;
 
 public class ReviewController : Controller
 {
     private readonly ReviewService _reviews;
-    private readonly ApplicationDbContext _db;
+    private readonly IMovieService _movies;
 
-    public ReviewController(ReviewService reviews, ApplicationDbContext db)
+    public ReviewController(ReviewService reviews, IMovieService movies)
     {
         _reviews = reviews;
-        _db = db;
+        _movies = movies;
     }
 
     public async Task<IActionResult> Index(int movieId)
     {
-        var movie = await _db.Movies.AsNoTracking().FirstOrDefaultAsync(m => m.Id == movieId);
+        var movie = await _movies.GetByIdAsync(movieId);
         if (movie is null) return NotFound();
 
         ViewBag.Movie = movie;
@@ -30,8 +28,8 @@ public class ReviewController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(int movieId, int rating, string comment, string? tags)
     {
-        // MongoDB can't check that the movie exists in SQL Server, so we do it here
-        if (!await _db.Movies.AnyAsync(m => m.Id == movieId)) return NotFound();
+        // MongoDB ne peut pas vérifier que le film existe dans SQL Server : on le fait ici via le service
+        if (!await _movies.ExistsAsync(movieId)) return NotFound();
 
         var review = new Review
         {

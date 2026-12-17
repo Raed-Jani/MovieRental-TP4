@@ -1,3 +1,4 @@
+using CinemaApp.Data;
 using CinemaApp.Models;
 using CinemaApp.Repositories;
 using CinemaApp.ViewModels;
@@ -8,44 +9,99 @@ namespace CinemaApp.Services;
 public class MovieService : IMovieService
 {
     private readonly IMovieRepository _movies;
+    private readonly IUnitOfWork<ApplicationDbContext> _uow;
 
-    public MovieService(IMovieRepository movies) => _movies = movies;
+    public MovieService(IMovieRepository movies, IUnitOfWork<ApplicationDbContext> uow)
+    {
+        _movies = movies;
+        _uow = uow;
+    }
 
-    // 1. Films d'un genre choisi par l'utilisateur (par nom)
+    //Requêtes LINQ de l'énoncé (I.4)
+
     public async Task<List<Movie>> GetMoviesByGenreNameAsync(string genreName) =>
-        await _movies.Query()
-            .AsNoTracking()
-            .Include(m => m.Genre)
+        await _movies.Query().AsNoTracking().Include(m => m.Genre)
             .Where(m => m.Genre!.Name == genreName)
             .ToListAsync();
 
-    // 2. Tous les films : nom croissant, puis genre (ThenBy)
     public async Task<List<Movie>> GetAllOrderedAsync() =>
-        await _movies.Query()
-            .AsNoTracking()
-            .Include(m => m.Genre)
+        await _movies.Query().AsNoTracking().Include(m => m.Genre)
             .OrderBy(m => m.Name)
             .ThenBy(m => m.Genre!.Name)
             .ToListAsync();
 
-    // 3. Films par GenreId (le repository s'en charge)
     public async Task<List<Movie>> GetByGenreIdAsync(Guid genreId) =>
         (await _movies.GetByGenreAsync(genreId)).ToList();
 
-    // 4. Disponibles d'un genre, avec tri et pagination
     public async Task<PagedResult<Movie>> GetAvailableByGenreAsync(
         Guid? genreId, string? sortOrder, int page, int pageSize)
     {
-        page = Math.Max(page, 1);
-        pageSize = Math.Clamp(pageSize, 1, 50);
-
-        IQueryable<Movie> query = _movies.Query()
-            .AsNoTracking()
+        IQueryable<Movie> query = _movies.Query().AsNoTracking()
             .Include(m => m.Genre)
             .Where(m => m.IsAvailable);
 
         if (genreId.HasValue)
             query = query.Where(m => m.GenreId == genreId.Value);
+
+        return await PageAsync(query, sortOrder, page, pageSize);
+    }
+
+    //Utilisé par le contrôleur
+
+    public async Task<PagedResult<Movie>> GetPagedAsync(string? sortOrder, int page, int pageSize)
+    {
+        IQueryable<Movie> query = _movies.Query().AsNoTracking().Include(m => m.Genre);
+        return await PageAsync(query, sortOrder, page, pageSize);
+    }
+
+    public async Task<Movie?> GetByIdAsync(int id) =>
+        await _movies.Query().AsNoTracking().Include(m => m.Genre)
+            .FirstOrDefaultAsync(m => m.Id == id);
+
+    public async Task<bool> ExistsAsync(int id) =>
+        await _movies.Query().AnyAsync(m => m.Id == id);
+
+    public async Task CreateAsync(Movie movie)
+    {
+        movie.IsAvailable = true;           // règle métier : jamais saisi par l'utilisateur
+        await _movies.AddAsync(movie);
+        await _uow.SaveChangesAsync();
+    }
+
+    public async Task<UpdateResult> UpdateAsync(int id, string name, Guid genreId, byte[]? rowVersion)
+    {
+        var existing = await _movies.Query().FirstOrDefaultAsync(m => m.Id == id);
+        if (existing is null) return UpdateResult.NotFound;
+
+        _movies.SetOriginalRowVersion(existing, rowVersion);
+        existing.Name = name;
+        existing.GenreId = genreId;
+        try
+        {
+            await _uow.SaveChangesAsync();
+            return UpdateResult.Success;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return UpdateResult.Conflict;
+        }
+    }
+
+    public async Task<bool> DeleteAsync(int id)
+    {
+        var movie = await _movies.GetByIdAsync(id);
+        if (movie is null) return false;
+        _movies.Remove(movie);
+        await _uow.SaveChangesAsync();
+        return true;
+    }
+
+    //Helpers privés
+
+    private static async Task<PagedResult<Movie>> PageAsync(
+        IQueryable<Movie> query, string? sortOrder, int page, int pageSize)
+    {
+        pageSize = Math.Clamp(pageSize, 1, 100);
 
         query = sortOrder switch
         {
@@ -56,14 +112,10 @@ public class MovieService : IMovieService
         };
 
         var total = await query.CountAsync();
-        var items = await query
-            .Skip((page - 1) * pageSize)
-            .Take(pageSize)
-            .ToListAsync();
+        var totalPages = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize));
+        page = Math.Clamp(page, 1, totalPages);
 
-        return new PagedResult<Movie>
-        {
-            Items = items, Page = page, PageSize = pageSize, TotalCount = total
-        };
+        var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        return new PagedResult<Movie> { Items = items, Page = page, PageSize = pageSize, TotalCount = total };
     }
 }

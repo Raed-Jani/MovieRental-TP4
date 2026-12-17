@@ -3,11 +3,19 @@ using CinemaApp.ViewModels;
 
 namespace CinemaApp.Services;
 
+public enum UpdateResult { Success, NotFound, Conflict }
+
 public interface IMovieService
 {
-    Task<List<Movie>> GetMoviesByGenreNameAsync(string genreName);     // 1
-    Task<List<Movie>> GetAllOrderedAsync();                            // 2
-    Task<List<Movie>> GetByGenreIdAsync(Guid genreId);                 // 3
-    Task<PagedResult<Movie>> GetAvailableByGenreAsync(                 // 4
-        Guid? genreId, string? sortOrder, int page, int pageSize);
+    Task<List<Movie>> GetMoviesByGenreNameAsync(string genreName);
+    Task<List<Movie>> GetAllOrderedAsync();
+    Task<List<Movie>> GetByGenreIdAsync(Guid genreId);
+    Task<PagedResult<Movie>> GetAvailableByGenreAsync(Guid? genreId, string? sortOrder, int page, int pageSize);
+
+    Task<PagedResult<Movie>> GetPagedAsync(string? sortOrder, int page, int pageSize);
+    Task<Movie?> GetByIdAsync(int id);
+    Task<bool> ExistsAsync(int id);
+    Task CreateAsync(Movie movie);
+    Task<UpdateResult> UpdateAsync(int id, string name, Guid genreId, byte[]? rowVersion);
+    Task<bool> DeleteAsync(int id);
 }
