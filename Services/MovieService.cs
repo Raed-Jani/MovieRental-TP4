@@ -118,4 +118,33 @@ public class MovieService : IMovieService
         var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
         return new PagedResult<Movie> { Items = items, Page = page, PageSize = pageSize, TotalCount = total };
     }
+    // 5. Projection : on ne renvoie jamais l'entité Movie
+public async Task<List<MovieListItemVm>> GetMovieListAsync() =>
+    await _movies.Query().AsNoTracking()
+        .OrderBy(m => m.Name)
+        .Select(m => new MovieListItemVm
+        {
+            Name = m.Name,
+            GenreName = m.Genre!.Name,
+            IsAvailable = m.IsAvailable
+        })
+        .ToListAsync();
+
+// 7. Filtres optionnels composés dynamiquement
+public async Task<List<Movie>> SearchAsync(string? keyword, Guid? genreId, bool onlyAvailable)
+{
+    IQueryable<Movie> query = _movies.Query().AsNoTracking().Include(m => m.Genre);
+
+    if (!string.IsNullOrWhiteSpace(keyword))
+    {
+        var k = keyword.Trim().ToLower();
+        query = query.Where(m => m.Name.ToLower().Contains(k));   // insensible à la casse
+    }
+    if (genreId.HasValue)
+        query = query.Where(m => m.GenreId == genreId.Value);
+    if (onlyAvailable)
+        query = query.Where(m => m.IsAvailable);
+
+    return await query.OrderBy(m => m.Name).ToListAsync();
+}
 }

@@ -18,4 +18,6 @@ public interface IMovieService
     Task CreateAsync(Movie movie);
     Task<UpdateResult> UpdateAsync(int id, string name, Guid genreId, byte[]? rowVersion);
     Task<bool> DeleteAsync(int id);
+    Task<List<MovieListItemVm>> GetMovieListAsync();                                      // 5
+    Task<List<Movie>> SearchAsync(string? keyword, Guid? genreId, bool onlyAvailable);    // 7
 }
