@@ -115,3 +115,43 @@ INNER JOIN [Genres] AS [g] ON [m].[GenreId] = [g].[Id]
 ```
 
 **Comparaison.** Dans la seconde version, le SQL ne contient ni `WHERE`, ni `ORDER BY`, ni pagination : toute la table `Movies` est lue, puis le filtre, le tri et la pagination sont faits en mémoire par LINQ to Objects. Dans la première version, l'exécution est **différée** : tant qu'on n'appelle pas `CountAsync()` ou `ToListAsync()`, on ne fait que composer l'arbre d'expression, et EF Core le traduit en un seul SQL optimisé. Dans la seconde, `ToListAsync()` provoque une exécution **immédiate** : on transfère toute la table pour n'en afficher qu'une page, ce qui ne passe pas à l'échelle.
+
+### Q4 : Requête traversant deux contextes (`GetRentalHistoryAsync`)
+
+**Pourquoi un seul SQL est impossible.**
+
+`Rental` appartient à `RentalDbContext` (base `CinemaRentalDb`, schéma `rental`) et `Movie` à `ApplicationDbContext` (base `CinemaDb`). Ce sont deux modèles EF distincts, avec deux connexions et deux bases différentes. EF Core traduit une requête LINQ en **une seule instruction SQL**, envoyée par la connexion d'**un seul contexte**, et chaque contexte ne connaît que les entités de son propre modèle. Un `join` entre `Rentals` et `Movies` ne peut donc pas être traduit : EF Core lèverait une exception de traduction à l'exécution. De plus, `Rental.MovieId` n'est qu'une référence **logique** (TP3) : aucune clé étrangère ne relie les deux bases, et SQL Server ne sait pas faire de jointure transparente entre deux bases séparées via EF Core.
+
+**Stratégie retenue : deux requêtes, puis assemblage en mémoire.**
+
+1. Charger les locations du client dans `RentalDbContext` :
+
+```sql
+SELECT [r].[Id], [r].[CustomerId], [r].[MovieId], [r].[RentedAt]
+FROM [rental].[Rentals] AS [r]
+WHERE [r].[CustomerId] = @__customerId_0
+ORDER BY [r].[RentedAt] DESC
+```
+
+2. Récupérer les films de **toutes** ces locations en une seule requête, dans `ApplicationDbContext`, grâce à `Contains` sur la liste des `MovieId` (dédoublonnée par `Distinct()`) :
+
+```sql
+SELECT [m].[Id], [m].[GenreId], [m].[IsAvailable], [m].[Name], [m].[RowVersion]
+FROM [Movies] AS [m]
+WHERE [m].[Id] IN (
+    SELECT [m0].[value]
+    FROM OPENJSON(@__movieIds_0) WITH ([value] int '$') AS [m0]
+)
+```
+
+3. Assembler le résultat en mémoire : les films sont placés dans un dictionnaire `MovieId → titre` (`ToDictionaryAsync`), puis chaque location est associée à son titre avec `GetValueOrDefault`. Si le film a été supprimé du catalogue (ce que l'absence de clé étrangère autorise), le titre affiché est « (film supprimé) » au lieu d'une exception.
+
+EF Core 8 transmet la liste des identifiants sous la forme d'un seul paramètre JSON (`OPENJSON(@__movieIds_0)`) plutôt que d'un `IN (1, 2, 3, ...)` avec un paramètre par valeur.
+
+**Le risque « N+1 » à éviter.**
+
+Une version naïve ferait une requête pour les locations (1), puis une requête `FindAsync(movieId)` **pour chaque location** (N) afin de retrouver le titre : 1 + N allers-retours vers la base. Avec 1 000 locations, cela ferait 1 001 requêtes, et le temps de réponse augmenterait avec le nombre de locations.
+
+Ma version en fait **toujours 2**, quel que soit le nombre de locations, parce que le `Contains` regroupe tous les identifiants dans une seule requête. Le journal EF Core le confirme : pour un appel à `GetRentalHistoryAsync`, on observe exactement deux commandes, l'une sur `[rental].[Rentals]` et l'autre sur `[Movies]`.
+
+**Limite.** Cette stratégie n'est pas atomique ni cohérente entre les deux bases : un film peut être supprimé entre les deux requêtes. Ici, c'est sans gravité, car la requête est en lecture seule et le cas du film manquant est géré.

@@ -1,30 +1,26 @@
-using CinemaApp.Data;
 using CinemaApp.Models;
 using CinemaApp.Services;
 using CinemaApp.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.EntityFrameworkCore;
 
 namespace CinemaApp.Controllers;
 
 public class MovieController : Controller
 {
     private readonly IMovieService _movies;
-    private readonly IGenreService _genres;
-    private readonly RentalDbContext _rentalDb;   // TEMPORAIRE : retiré à l'étape 5 (IRentalService)
-    private readonly RentalService _rentalService;
-    private readonly ReviewService _reviews;
+private readonly IGenreService _genres;
+private readonly IRentalService _rentalService;
+private readonly ReviewService _reviews;
 
-    public MovieController(IMovieService movies, IGenreService genres,
-        RentalDbContext rentalDb, RentalService rentalService, ReviewService reviews)
-    {
-        _movies = movies;
-        _genres = genres;
-        _rentalDb = rentalDb;
-        _rentalService = rentalService;
-        _reviews = reviews;
-    }
+public MovieController(IMovieService movies, IGenreService genres,
+    IRentalService rentalService, ReviewService reviews)
+{
+    _movies = movies;
+    _genres = genres;
+    _rentalService = rentalService;
+    _reviews = reviews;
+}
 
     public async Task<IActionResult> Index(string? sortOrder, int page = 1, int pageSize = 5)
     {
@@ -58,7 +54,7 @@ public class MovieController : Controller
         var movie = await _movies.GetByIdAsync(id);
         if (movie is null) return NotFound();
 
-        var customers = await _rentalDb.Customers.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
+        var customers = await _rentalService.GetCustomersAsync();
         var reviews = await _reviews.GetByMovieAsync(id);
         return View(new MovieDetailsViewModel
         {
@@ -133,17 +129,4 @@ public class MovieController : Controller
 
     private async Task LoadGenres(Guid? selectedGenreId = null) =>
         ViewBag.Genres = new SelectList(await _genres.GetAllOrderedAsync(), "Id", "Name", selectedGenreId);
-    public async Task<IActionResult> Test4()
-{
-    var sb = new System.Text.StringBuilder();
-    sb.AppendLine("5: " + string.Join(", ", (await _movies.GetMovieListAsync()).Select(x => $"{x.Name} ({x.GenreName})")));
-    sb.AppendLine("6: " + string.Join(", ", (await _genres.GetMovieCountByGenreAsync()).Select(x => $"{x.GenreName}={x.MovieCount}")));
-    sb.AppendLine("7: " + (await _movies.SearchAsync("INCEP", null, true)).Count + " résultat(s) pour 'INCEP'");
-    sb.AppendLine("8 Action: " + await _genres.CanDeleteGenreAsync(Guid.Parse("84ca0bcd-082c-49cb-aa77-ea2f1f5f8285")));
-    sb.AppendLine("8 Drame:  " + await _genres.CanDeleteGenreAsync(Guid.Parse("79e6f638-d7e7-4f63-8365-f172cb925381")));
-
-    await _movies.GetAvailableByGenreAsync(null, "name", 2, 2);   // n°4, bonne version
-    await _movies.GetAvailableByGenreBadAsync(null, "name", 2, 2); // n°4, mauvaise version
-    return Content(sb.ToString());
-}
 }
