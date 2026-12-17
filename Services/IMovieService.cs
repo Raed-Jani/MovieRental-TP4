@@ -20,4 +20,5 @@ public interface IMovieService
     Task<bool> DeleteAsync(int id);
     Task<List<MovieListItemVm>> GetMovieListAsync();                                      // 5
     Task<List<Movie>> SearchAsync(string? keyword, Guid? genreId, bool onlyAvailable);    // 7
+    Task<PagedResult<Movie>> GetAvailableByGenreBadAsync(Guid? genreId, string? sortOrder, int page, int pageSize);
 }

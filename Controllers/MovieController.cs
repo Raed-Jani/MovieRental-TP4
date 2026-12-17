@@ -133,4 +133,17 @@ public class MovieController : Controller
 
     private async Task LoadGenres(Guid? selectedGenreId = null) =>
         ViewBag.Genres = new SelectList(await _genres.GetAllOrderedAsync(), "Id", "Name", selectedGenreId);
+    public async Task<IActionResult> Test4()
+{
+    var sb = new System.Text.StringBuilder();
+    sb.AppendLine("5: " + string.Join(", ", (await _movies.GetMovieListAsync()).Select(x => $"{x.Name} ({x.GenreName})")));
+    sb.AppendLine("6: " + string.Join(", ", (await _genres.GetMovieCountByGenreAsync()).Select(x => $"{x.GenreName}={x.MovieCount}")));
+    sb.AppendLine("7: " + (await _movies.SearchAsync("INCEP", null, true)).Count + " résultat(s) pour 'INCEP'");
+    sb.AppendLine("8 Action: " + await _genres.CanDeleteGenreAsync(Guid.Parse("84ca0bcd-082c-49cb-aa77-ea2f1f5f8285")));
+    sb.AppendLine("8 Drame:  " + await _genres.CanDeleteGenreAsync(Guid.Parse("79e6f638-d7e7-4f63-8365-f172cb925381")));
+
+    await _movies.GetAvailableByGenreAsync(null, "name", 2, 2);   // n°4, bonne version
+    await _movies.GetAvailableByGenreBadAsync(null, "name", 2, 2); // n°4, mauvaise version
+    return Content(sb.ToString());
+}
 }

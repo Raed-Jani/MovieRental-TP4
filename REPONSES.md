@@ -85,3 +85,33 @@ Les avis sont stockés dans MongoDB, qui n'a ni `DbContext`, ni `DbSet`, ni suiv
 4. **Besoins différents** : l'accès aux avis est spécifique (avis d'un film, insertion, moyenne par agrégation) et n'a pas besoin du CRUD générique. De plus, l'identifiant d'un document MongoDB (`ObjectId`) n'est pas du même type que les clés `int`/`Guid` du reste de l'application.
 
 `IReviewRepository` est donc une interface indépendante, avec seulement les opérations utiles. Elle garde la même **règle d'architecture** (le service dépend d'une abstraction, jamais du client MongoDB directement), sans prétendre être un repository EF Core.
+### I.5 : Requêtes LINQ avancées (n°4) : SQL généré
+
+**Version correcte** (`IQueryable` composé, `ToListAsync()` en dernier), page 2 avec 2 films par page :
+
+```sql
+DECLARE @__p_0 int = 2;
+
+SELECT [t].[Id], [t].[GenreId], [t].[IsAvailable], [t].[Name], [t].[RowVersion], [g].[Id], [g].[Name]
+FROM (
+    SELECT [m].[Id], [m].[GenreId], [m].[IsAvailable], [m].[Name], [m].[RowVersion]
+    FROM [Movies] AS [m]
+    WHERE [m].[IsAvailable] = CAST(1 AS bit)
+    ORDER BY [m].[Name]
+    OFFSET @__p_0 ROWS FETCH NEXT @__p_0 ROWS ONLY
+) AS [t]
+INNER JOIN [Genres] AS [g] ON [t].[GenreId] = [g].[Id]
+ORDER BY [t].[Name]
+```
+
+La pagination apparaît dans la clause `OFFSET ... ROWS FETCH NEXT ... ROWS ONLY` : `Skip` devient l'`OFFSET`, `Take` devient le `FETCH NEXT` (le même paramètre `@__p_0` sert aux deux ici, car `Skip` et `Take` valent tous deux 2). Le filtre `IsAvailable` et le tri sont dans le `WHERE` et le `ORDER BY`.
+
+**Version avec `ToList()` trop tôt :**
+
+```sql
+SELECT [m].[Id], [m].[GenreId], [m].[IsAvailable], [m].[Name], [m].[RowVersion], [g].[Id], [g].[Name]
+FROM [Movies] AS [m]
+INNER JOIN [Genres] AS [g] ON [m].[GenreId] = [g].[Id]
+```
+
+**Comparaison.** Dans la seconde version, le SQL ne contient ni `WHERE`, ni `ORDER BY`, ni pagination : toute la table `Movies` est lue, puis le filtre, le tri et la pagination sont faits en mémoire par LINQ to Objects. Dans la première version, l'exécution est **différée** : tant qu'on n'appelle pas `CountAsync()` ou `ToListAsync()`, on ne fait que composer l'arbre d'expression, et EF Core le traduit en un seul SQL optimisé. Dans la seconde, `ToListAsync()` provoque une exécution **immédiate** : on transfère toute la table pour n'en afficher qu'une page, ce qui ne passe pas à l'échelle.

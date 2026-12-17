@@ -115,7 +115,10 @@ public class MovieService : IMovieService
         var totalPages = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize));
         page = Math.Clamp(page, 1, totalPages);
 
-        var items = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync();
+        var pageQuery = query.Skip((page - 1) * pageSize).Take(pageSize);
+        Console.WriteLine("=== SQL version correcte ===");
+        Console.WriteLine(pageQuery.ToQueryString());
+        var items = await pageQuery.ToListAsync();
         return new PagedResult<Movie> { Items = items, Page = page, PageSize = pageSize, TotalCount = total };
     }
     // 5. Projection : on ne renvoie jamais l'entité Movie
@@ -146,5 +149,26 @@ public async Task<List<Movie>> SearchAsync(string? keyword, Guid? genreId, bool 
         query = query.Where(m => m.IsAvailable);
 
     return await query.OrderBy(m => m.Name).ToListAsync();
+}
+public async Task<PagedResult<Movie>> GetAvailableByGenreBadAsync(
+    Guid? genreId, string? sortOrder, int page, int pageSize)
+{
+    var source = _movies.Query().AsNoTracking().Include(m => m.Genre);
+    Console.WriteLine("=== SQL version ToList() trop tôt ===");
+    Console.WriteLine(source.ToQueryString());
+
+    var all = await source.ToListAsync();        // exécution immédiate : TOUTE la table est lue
+
+    var filtered = all                            // à partir d'ici : LINQ en mémoire C#, plus de SQL
+        .Where(m => m.IsAvailable)
+        .Where(m => !genreId.HasValue || m.GenreId == genreId.Value)
+        .OrderBy(m => m.Name)
+        .ToList();
+
+    return new PagedResult<Movie>
+    {
+        Items = filtered.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
+        Page = page, PageSize = pageSize, TotalCount = filtered.Count
+    };
 }
 }
