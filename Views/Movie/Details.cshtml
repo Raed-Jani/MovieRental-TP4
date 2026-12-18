@@ -11,10 +11,23 @@
 
 @if (Model.Movie.IsAvailable)
 {
-    <form asp-action="Rent" asp-route-id="@Model.Movie.Id" method="post">
-        <select name="customerId" asp-items="Model.Customers" class="form-control"></select>
-        <button class="btn btn-primary">Louer</button>
-    </form>
+    @if (User.Identity?.IsAuthenticated == true)
+    {
+        <form asp-controller="Rental" asp-action="Louer" asp-route-movieId="@Model.Movie.Id" method="post">
+            <button type="submit" class="btn btn-primary">Louer</button>
+        </form>
+    }
+    else
+    {
+        <a asp-area="Identity" asp-page="/Account/Login"
+           asp-route-returnUrl="@Url.Action("Details", "Movie", new { id = Model.Movie.Id })">
+            Connectez-vous pour louer ce film
+        </a>
+    }
+}
+else
+{
+    <p class="text-muted">Ce film est actuellement loué.</p>
 }
 
 <h4>Note moyenne : @Model.AverageRating.ToString("0.0") / 5</h4>
@@ -27,11 +40,18 @@
     </div>
 }
 
-<h5>Donner un avis</h5>
-<form asp-action="AddReview" asp-route-id="@Model.Movie.Id" method="post">
-    <input asp-for="NewReview.Author" class="form-control" placeholder="Votre nom" required />
-    <input asp-for="NewReview.Rating" type="number" min="1" max="5" class="form-control" required />
-    <textarea asp-for="NewReview.Comment" class="form-control"></textarea>
-    <input name="NewReview.Tags" class="form-control" placeholder="tags séparés par des virgules" />
-    <button class="btn btn-success">Envoyer</button>
-</form>
+@if (User.Identity?.IsAuthenticated == true)
+{
+    <h5>Donner un avis</h5>
+    <form asp-action="AddReview" asp-route-id="@Model.Movie.Id" method="post">
+        <input asp-for="NewReview.Author" class="form-control" placeholder="Votre nom" required />
+        <input asp-for="NewReview.Rating" type="number" min="1" max="5" class="form-control" required />
+        <textarea asp-for="NewReview.Comment" class="form-control"></textarea>
+        <input name="NewReview.Tags" class="form-control" placeholder="tags séparés par des virgules" />
+        <button class="btn btn-success">Envoyer</button>
+    </form>
+}
+else
+{
+    <p class="text-muted">Connectez-vous pour donner un avis.</p>
+}

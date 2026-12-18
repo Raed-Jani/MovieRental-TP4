@@ -11,7 +11,6 @@ public class MovieController : Controller
 {
     private readonly IMovieService _movies;
 private readonly IGenreService _genres;
-private readonly IRentalService _rentalService;
 private readonly ReviewService _reviews;
 
 public MovieController(IMovieService movies, IGenreService genres,
@@ -19,7 +18,6 @@ public MovieController(IMovieService movies, IGenreService genres,
 {
     _movies = movies;
     _genres = genres;
-    _rentalService = rentalService;
     _reviews = reviews;
 }
 
@@ -54,21 +52,19 @@ public MovieController(IMovieService movies, IGenreService genres,
     }
 
     [AllowAnonymous]
-    public async Task<IActionResult> Details(int id)
-    {
-        var movie = await _movies.GetByIdAsync(id);
-        if (movie is null) return NotFound();
+public async Task<IActionResult> Details(int id)
+{
+    var movie = await _movies.GetByIdAsync(id);
+    if (movie is null) return NotFound();
 
-        var customers = await _rentalService.GetCustomersAsync();
-        var reviews = await _reviews.GetByMovieAsync(id);
-        return View(new MovieDetailsViewModel
-        {
-            Movie = movie,
-            Customers = new SelectList(customers, "Id", "Name"),
-            Reviews = reviews,
-            AverageRating = reviews.Count == 0 ? 0 : reviews.Average(r => r.Rating)
-        });
-    }
+    var reviews = await _reviews.GetByMovieAsync(id);
+    return View(new MovieDetailsViewModel
+    {
+        Movie = movie,
+        Reviews = reviews,
+        AverageRating = reviews.Count == 0 ? 0 : reviews.Average(r => r.Rating)
+    });
+}
 
     [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Edit(int id)
@@ -112,15 +108,6 @@ public MovieController(IMovieService movies, IGenreService genres,
     public async Task<IActionResult> DeleteConfirmed(int id)
     {
         return await _movies.DeleteAsync(id) ? RedirectToAction(nameof(Index)) : NotFound();
-    }
-
-    [Authorize]
-    [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Rent(int id, int customerId)
-    {
-        var (ok, error) = await _rentalService.RentAsync(id, customerId);
-        TempData[ok ? "Success" : "Error"] = ok ? "Location enregistrée." : error;
-        return RedirectToAction(nameof(Details), new { id });
     }
 
     [Authorize]

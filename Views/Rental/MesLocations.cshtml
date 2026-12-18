@@ -1,0 +1,35 @@
+@model List<CinemaApp.ViewModels.RentalHistoryItemVm>
+@{ ViewData["Title"] = "Mes locations"; }
+
+<h1>Mes locations</h1>
+
+@if (TempData["Success"] != null)
+{
+    <div class="alert alert-success">@TempData["Success"]</div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger">@TempData["Error"]</div>
+}
+
+@if (!Model.Any())
+{
+    <p>Vous n'avez encore loué aucun film.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr><th>Film</th><th>Date</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var r in Model)
+        {
+            <tr>
+                <td>@r.MovieTitle</td>
+                <td>@r.RentedAt.ToLocalTime().ToString("g")</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+}
