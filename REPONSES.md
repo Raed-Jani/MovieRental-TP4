@@ -364,3 +364,56 @@ Test sur des actions réservées à l'administrateur (`[Authorize(Roles = "Admin
 - Un utilisateur connecté sans le bon rôle est authentifié mais pas **autorisé** : le serveur sait qui il est et refuse l'accès (*forbid*). Le renvoyer vers la connexion serait absurde, puisque se reconnecter ne lui donnerait pas le rôle : il est redirigé vers `AccessDenied`.
 
 L'authentification par cookie transforme ces deux réponses en redirections `302`. Pour une API, on obtiendrait directement `401 Unauthorized` (non authentifié) et `403 Forbidden` (non autorisé).
+
+### II.5 Scénario complet : louer un film
+
+**Action `POST /Rental/Louer/{movieId}`** (`[Authorize]` et `[ValidateAntiForgeryToken]`) :
+
+1. L'utilisateur courant est obtenu par `_userManager.GetUserId(User)` : l'identité vient de la session, jamais du formulaire. Si le client n'existe pas encore, il est créé à ce moment-là (`EnsureCustomerAsync`, création paresseuse de la Q8).
+2. `RentalService.RentAsync` vérifie que le film existe, qu'il est disponible (`IsAvailable`) et que le client existe.
+3. Il passe `IsAvailable` à `false` (`CatalogDbContext`), puis crée le `Rental` (`RentalDbContext`). Si la seconde écriture échoue, `IsAvailable` est remis à `true` (compensation).
+4. L'utilisateur est redirigé vers **Mes locations**, qui ne renvoie que les locations de l'utilisateur courant.
+
+### Q10 : Concurrence (deux clients, même film)
+
+**Scénario.** Deux clients cliquent sur « Louer » au même instant :
+
+| Temps | Client A | Client B |
+|---|---|---|
+| t1 | lit le film : `IsAvailable = true` | |
+| t2 | | lit le film : `IsAvailable = true` |
+| t3 | écrit `IsAvailable = false`, crée sa location | |
+| t4 | | écrit `IsAvailable = false` (aucune erreur), crée sa location |
+
+Le défaut est un *check-then-act* non atomique : la vérification (« le film est-il disponible ? ») et l'écriture sont deux opérations séparées, et rien n'empêche l'état de changer entre les deux. Les deux clients passent la vérification, et la seconde écriture n'est pas refusée, car un `UPDATE ... WHERE Id = @id` réussit même si la ligne a déjà changé.
+
+**Reproduction sans protection.** Pour garantir le chevauchement, j'ai lancé les deux locations en parallèle, chacune dans son propre scope (un `DbContext` n'est pas thread-safe), avec une pause de 500 ms entre la lecture et l'écriture. Les écritures n'ont aucune condition sur `RowVersion`. Résultat : **les deux clients reçoivent `Ok=True`**, et `rental.Rentals` contient **deux locations pour le film 6** (clients 1 et 2), créées à la même milliseconde.
+
+![Deux succès](docs/q10-sans-protection.png)
+
+![Deux lignes dans rental.Rentals](docs/q10-sans-protection-base.png)
+
+**Protection : concurrence optimiste avec `RowVersion`.** `Movie` possède une colonne `[Timestamp] RowVersion`, que SQL Server change à chaque modification. EF Core ajoute sa valeur d'origine à la condition de l'`UPDATE` :
+
+```sql
+UPDATE [Movies] SET [IsAvailable] = @p0
+OUTPUT INSERTED.[RowVersion]
+WHERE [Id] = @p1 AND [RowVersion] = @p2;
+```
+
+Si quelqu'un a modifié le film entre-temps, la condition ne correspond plus : **0 ligne** est mise à jour et EF Core lève `DbUpdateConcurrencyException`.
+
+**Reproduction avec protection.** Avec le même test, un seul client réussit (ici le client 2) ; l'autre reçoit « Un autre utilisateur vient de louer ce film. ». Le client qui l'emporte varie d'un essai à l'autre, car l'ordre d'arrivée des écritures n'est pas déterministe.
+
+![Un succès et un refus](docs/q10-avec-protection.png)
+
+![Une seule ligne](docs/q10-avec-protection-base.png)
+
+**Comportement attendu quand l'exception est levée.** Elle est interceptée dans `RentalService.RentAsync` :
+
+- aucune location n'est créée : l'étape 2 (création du `Rental`) n'est jamais atteinte, donc aucune compensation n'est nécessaire ;
+- l'utilisateur reçoit un message métier, « Un autre utilisateur vient de louer ce film », et la page du film s'affiche avec le film indisponible ;
+- le `DbContext` étant *scoped*, il disparaît à la fin de la requête : aucune donnée périmée n'est conservée, et une nouvelle tentative relit l'état réel ;
+- c'est la stratégie « la base gagne » : on refuse la seconde opération. Écraser (« le client gagne ») reviendrait à louer deux fois.
+
+**Limite.** `RowVersion` protège la ligne du catalogue, pas l'atomicité entre les deux bases : si l'étape 2 échoue après l'étape 1, la compensation (Q8) reste nécessaire. Le même jeton protège aussi l'action `Edit` d'un film.
