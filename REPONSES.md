@@ -246,3 +246,46 @@ La politique est configurée par `Configure<IdentityOptions>` : 8 caractères mi
 Le champ **Ville** est ajouté au formulaire d'inscription (`InputModel`, vue et `OnPostAsync`). L'utilisateur est bien enregistré avec sa ville :
 
 ![Utilisateur en base](docs/ii1-utilisateur-ville.png)
+
+### Q8 : Deux écritures dans deux bases (inscription et création du client)
+
+**Le problème.**
+
+L'utilisateur (`CinemaIdentityDb`) et le client (`CinemaRentalDb`) sont écrits dans deux bases différentes, sans transaction commune. Si la seconde écriture échoue, l'utilisateur existe mais n'a aucun client : il peut se connecter, mais toute location échoue (« Client introuvable »). Les deux bases ne peuvent pas être validées de façon atomique.
+
+**Deux stratégies.**
+
+1. **Compensation** : si la création du client échoue, on supprime l'utilisateur déjà créé. Inconvénients : la compensation peut elle-même échouer (on retombe alors dans l'état incohérent), et l'utilisateur doit se réinscrire alors qu'il n'a rien fait de mal.
+2. **Création paresseuse** : l'inscription ne dépend plus de la seconde écriture. Le client est créé à la première location, si `CustomerId` est nul.
+
+**Stratégie implémentée : tentative à l'inscription, création paresseuse en filet.**
+
+La méthode `EnsureCustomerAsync` (`UserCustomerService`) crée le client dans `RentalDbContext`, puis enregistre son identifiant dans `ApplicationUser.CustomerId`. Elle est appelée à l'inscription dans un `try/catch`, et elle sera appelée de nouveau à la première location. Elle est **idempotente** : si le lien existe déjà et que le client existe réellement, elle ne fait rien.
+
+Je la juge la plus robuste pour trois raisons :
+
+- l'état « utilisateur sans client » devient un état valide et réparable automatiquement, au lieu d'une panne ;
+- aucune opération ne repose sur une compensation qui pourrait échouer à son tour (si le lien échoue après la création du client, on essaie de supprimer le client, et un client orphelin éventuel reste inoffensif, car personne ne peut s'en servir) ;
+- l'ordre « utilisateur d'abord » est volontaire : la plupart des échecs (mot de passe refusé, e-mail déjà pris) surviennent à cette étape, avant toute écriture dans l'autre base.
+
+**Cas nominal.**
+
+À l'inscription de `test2@example.com`, un client est créé dans `CinemaRentalDb` (Id 3, abonnement Standard) et son identifiant est stocké dans `AspNetUsers.CustomerId` :
+
+![Utilisateur avec CustomerId](docs/q8-nominal-identity.png)
+
+![Client créé dans la base des locations](docs/q8-nominal-rental.png)
+
+L'utilisateur `test@example.com`, créé avant cette fonctionnalité, garde `CustomerId = NULL` : il sera réparé à sa première location.
+
+**Preuve de la robustesse (échec forcé).**
+
+J'ai forcé un échec de la seconde écriture en utilisant un type d'abonnement inexistant (`MembershipTypeId = 999`, ce qui viole la clé étrangère de `rental.Customers`). L'inscription de `test3@example.com` réussit quand même, son `CustomerId` reste `NULL`, et aucune ligne n'est ajoutée à `rental.Customers` :
+
+![Utilisateur sans client après échec](docs/q8-echec-base.png)
+
+![Aucun client ajouté](docs/q8-echec-rental.png)
+
+L'erreur est journalisée dans le terminal :
+
+![Erreur journalisée](docs/q8-echec-terminal.png)

@@ -44,6 +44,7 @@ builder.Services.AddScoped<IMovieService, MovieService>();
 builder.Services.AddScoped<IGenreService, GenreService>();
 builder.Services.AddScoped<ReviewService>();
 builder.Services.AddScoped<IRentalService, RentalService>();
+builder.Services.AddScoped<IUserCustomerService, UserCustomerService>();
 
 var app = builder.Build();
 

@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Extensions.Logging;
+using CinemaApp.Services;
 
 namespace CinemaApp.Areas.Identity.Pages.Account
 {
@@ -30,13 +31,15 @@ namespace CinemaApp.Areas.Identity.Pages.Account
         private readonly IUserEmailStore<ApplicationUser> _emailStore;
         private readonly ILogger<RegisterModel> _logger;
         private readonly IEmailSender _emailSender;
+        private readonly IUserCustomerService _userCustomers;
 
         public RegisterModel(
             UserManager<ApplicationUser> userManager,
             IUserStore<ApplicationUser> userStore,
             SignInManager<ApplicationUser> signInManager,
             ILogger<RegisterModel> logger,
-            IEmailSender emailSender)
+            IEmailSender emailSender,
+            IUserCustomerService userCustomers)
         {
             _userManager = userManager;
             _userStore = userStore;
@@ -44,6 +47,7 @@ namespace CinemaApp.Areas.Identity.Pages.Account
             _signInManager = signInManager;
             _logger = logger;
             _emailSender = emailSender;
+            _userCustomers = userCustomers;
         }
 
         /// <summary>
@@ -127,6 +131,15 @@ namespace CinemaApp.Areas.Identity.Pages.Account
                 {
                     _logger.LogInformation("User created a new account with password.");
 
+                    try
+                    {
+                        await _userCustomers.EnsureCustomerAsync(user);
+                    }
+                    catch (Exception ex)
+                    {
+                        // L'inscription réussit quand même : le client sera créé à la première location
+                        _logger.LogError(ex, "Création du client échouée pour {Email}.", user.Email);
+                    }
                     var userId = await _userManager.GetUserIdAsync(user);
                     var code = await _userManager.GenerateEmailConfirmationTokenAsync(user);
                     code = WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(code));
