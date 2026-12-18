@@ -52,6 +52,7 @@ Le paramètre `TContext` garde une seule implémentation, une seule ligne d'enre
 **Vérification**
 
 Après correction, la page `/Movie` s'affiche normalement et l'injection de `IGenericRepository<Movie, ApplicationDbContext>` est résolue.
+
 ### Q2 : Où appeler `SaveChangesAsync()` ?
 
 Trois emplacements sont possibles :
@@ -75,6 +76,7 @@ public class UnitOfWork<TContext> : IUnitOfWork<TContext> where TContext : DbCon
 ```
 
 Comme la solution a deux contextes (Q1), il y a un Unit of Work par contexte (`IUnitOfWork<ApplicationDbContext>`, `IUnitOfWork<RentalDbContext>`). **Limite :** cela ne rend pas atomique une opération qui touche les deux bases à la fois (voir Q8 et Q10).
+
 ### Q3 : Pourquoi `IReviewRepository` n'hérite-t-il pas d'`IGenericRepository<T>` ?
 
 Les avis sont stockés dans MongoDB, qui n'a ni `DbContext`, ni `DbSet`, ni suivi des modifications (*change tracking*). `IGenericRepository<T, TContext>` est conçu pour EF Core, et en hériter pose plusieurs problèmes :
@@ -85,6 +87,7 @@ Les avis sont stockés dans MongoDB, qui n'a ni `DbContext`, ni `DbSet`, ni suiv
 4. **Besoins différents** : l'accès aux avis est spécifique (avis d'un film, insertion, moyenne par agrégation) et n'a pas besoin du CRUD générique. De plus, l'identifiant d'un document MongoDB (`ObjectId`) n'est pas du même type que les clés `int`/`Guid` du reste de l'application.
 
 `IReviewRepository` est donc une interface indépendante, avec seulement les opérations utiles. Elle garde la même **règle d'architecture** (le service dépend d'une abstraction, jamais du client MongoDB directement), sans prétendre être un repository EF Core.
+
 ### I.5 : Requêtes LINQ avancées (n°4) : SQL généré
 
 **Version correcte** (`IQueryable` composé, `ToListAsync()` en dernier), page 2 avec 2 films par page :
@@ -155,6 +158,7 @@ Une version naïve ferait une requête pour les locations (1), puis une requête
 Ma version en fait **toujours 2**, quel que soit le nombre de locations, parce que le `Contains` regroupe tous les identifiants dans une seule requête. Le journal EF Core le confirme : pour un appel à `GetRentalHistoryAsync`, on observe exactement deux commandes, l'une sur `[rental].[Rentals]` et l'autre sur `[Movies]`.
 
 **Limite.** Cette stratégie n'est pas atomique ni cohérente entre les deux bases : un film peut être supprimé entre les deux requêtes. Ici, c'est sans gravité, car la requête est en lecture seule et le cas du film manquant est géré.
+
 ### Q5 : `MovieService` enregistré en singleton (captive dependency)
 
 **Ce que j'ai observé.**
@@ -232,3 +236,13 @@ Chaque contexte de la solution correspond à **une responsabilité** : le catalo
 La table `AspNetUsers` contient les colonnes ajoutées par `ApplicationUser`, `City` (`nvarchar`, nullable) et `CustomerId` (`int`, nullable) :
 
 ![Colonnes de AspNetUsers](docs/q6-colonnes-aspnetusers.png)
+
+### II.1 : Inscription avec ville et politique de mot de passe
+
+La politique est configurée par `Configure<IdentityOptions>` : 8 caractères minimum, un chiffre et une majuscule obligatoires.
+
+![Mot de passe refusé par Identity](docs/ii1-motdepasse-refuse.png)
+
+Le champ **Ville** est ajouté au formulaire d'inscription (`InputModel`, vue et `OnPostAsync`). L'utilisateur est bien enregistré avec sa ville :
+
+![Utilisateur en base](docs/ii1-utilisateur-ville.png)
