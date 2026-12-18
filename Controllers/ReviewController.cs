@@ -1,6 +1,7 @@
 using CinemaApp.Models;
 using CinemaApp.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
 
 namespace CinemaApp.Controllers;
 
@@ -15,6 +16,7 @@ public class ReviewController : Controller
         _movies = movies;
     }
 
+    [AllowAnonymous]
     public async Task<IActionResult> Index(int movieId)
     {
         var movie = await _movies.GetByIdAsync(movieId);
@@ -24,6 +26,7 @@ public class ReviewController : Controller
         return View(await _reviews.GetByMovieAsync(movieId));
     }
 
+    [Authorize]
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Create(int movieId, int rating, string comment, string? tags)

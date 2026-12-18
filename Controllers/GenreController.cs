@@ -1,17 +1,19 @@
-using CinemaApp.Data;
 using CinemaApp.Models;
+using CinemaApp.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace CinemaApp.Controllers;
 
+[Authorize(Roles = "Admin")]
 public class GenreController : Controller
 {
-    private readonly ApplicationDbContext _db;
-    public GenreController(ApplicationDbContext db) => _db = db;
+    private readonly IGenreService _genres;
+    public GenreController(IGenreService genres) => _genres = genres;
 
+    [AllowAnonymous]
     public async Task<IActionResult> Index()
-        => View(await _db.Genres.AsNoTracking().ToListAsync());
+        => View(await _genres.GetAllOrderedAsync());
 
     public IActionResult Create() => View();
 
@@ -20,8 +22,7 @@ public class GenreController : Controller
     public async Task<IActionResult> Create([Bind("Name")] Genre genre)
     {
         if (!ModelState.IsValid) return View(genre);
-        _db.Genres.Add(genre);
-        await _db.SaveChangesAsync();
+        await _genres.CreateAsync(genre);
         return RedirectToAction(nameof(Index));
     }
 }

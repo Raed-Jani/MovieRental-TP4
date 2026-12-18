@@ -247,6 +247,25 @@ Le champ **Ville** est ajouté au formulaire d'inscription (`InputModel`, vue et
 
 ![Utilisateur en base](docs/ii1-utilisateur-ville.png)
 
+### Q7 : Ordre de `UseAuthentication()` et `UseAuthorization()`
+
+`UseAuthentication()` lit le cookie de session et remplit `HttpContext.User`. `UseAuthorization()` vérifie ensuite si cet utilisateur a le droit d'accéder à l'endpoint (`[Authorize]`, rôles). L'autorisation dépend du résultat de l'authentification : elle doit donc s'exécuter **après**.
+
+**Test.** Connecté en `admin@cinema.com`, j'ai ouvert `/Genre/Create` (`[Authorize(Roles = "Admin")]`) avec les deux ordres :
+
+| Ordre | Résultat observé |
+|---|---|
+| `UseAuthentication()` puis `UseAuthorization()` | `200`, la page s'affiche |
+| `UseAuthorization()` puis `UseAuthentication()` | `302` vers `/Identity/Account/Login?ReturnUrl=%2FGenre%2FCreate` : **redirigé vers la connexion alors que je suis connecté en administrateur** |
+
+![Ordre correct](docs/q7-ordre-correct.png)
+
+![Ordre inversé](docs/q7-ordre-inverse.png)
+
+**Explication.** Avec l'ordre inversé, `HttpContext.User` n'a pas encore été rempli quand l'autorisation s'exécute : l'utilisateur est vu comme anonyme, même avec un cookie valide, et le serveur le renvoie s'identifier. L'authentification s'exécute ensuite, mais trop tard.
+
+**Danger.** Aucune erreur n'est levée : l'application compile et démarre, et les pages publiques fonctionnent. Seules les pages protégées échouent, donc le défaut passe inaperçu si on teste uniquement des pages ouvertes à tous. L'ordre doit toujours être : `UseRouting()`, `UseAuthentication()`, `UseAuthorization()`, puis les endpoints.
+
 ### Q8 : Deux écritures dans deux bases (inscription et création du client)
 
 **Le problème.**
@@ -312,3 +331,36 @@ var password = config["Admin:Password"];
 Le système de configuration fusionne `appsettings.json`, les User Secrets (en Development) et les variables d'environnement : en production, la même clé est fournie par la variable `Admin__Password`, sans modifier le code. Si les valeurs sont absentes, le compte n'est pas créé et un avertissement est journalisé. Limite : les User Secrets sont stockés en clair sur le poste du développeur, ce n'est pas du chiffrement, seulement un moyen de les garder hors du dépôt Git.
 
 ![Rôles et utilisateurs en base](docs/ii3-roles.png)
+
+### II.4 : Autorisation
+
+| Ressource | Règle appliquée |
+|---|---|
+| Liste et détails des films | `[AllowAnonymous]` |
+| Création, édition, suppression de Movie | `[Authorize(Roles = "Admin")]` |
+| Création de Genre | `[Authorize(Roles = "Admin")]` sur la classe, `[AllowAnonymous]` sur `Index` |
+| Louer un film, avis | `[Authorize]` |
+| Liste des utilisateurs (e-mail, ville) | `[Authorize(Roles = "Admin")]` (`UserManagementController`) |
+
+Les attributs sont posés action par action sur `MovieController` : un `[Authorize(Roles = "Admin")]` sur la classe se cumulerait avec celui d'une action et rendrait `Rent` réservé aux administrateurs.
+
+### Q9 : Utilisateur non connecté et utilisateur sans le bon rôle
+
+Test sur des actions réservées à l'administrateur (`[Authorize(Roles = "Admin")]` : `/Genre/Create`, `/Customer`) :
+
+| Utilisateur | Comportement observé |
+|---|---|
+| Anonyme | `302` vers `/Identity/Account/Login?ReturnUrl=%2FGenre%2FCreate`, puis `200` (page de connexion) |
+| Connecté sans le rôle Admin (`test2@example.com`) | `302` vers `/Identity/Account/AccessDenied?ReturnUrl=%2FGenre%2FCreate`, puis `200` (page « accès refusé ») |
+| Admin | `200`, page affichée |
+
+![Anonyme redirigé vers la connexion](docs/q9-anonyme.png)
+
+![Client sans le rôle : accès refusé](docs/q9-client.png)
+
+**Explication.** Ce sont deux situations différentes :
+
+- Un utilisateur non connecté n'est pas **authentifié** : le serveur ne sait pas qui il est. Il lui demande de s'identifier (*challenge*) et le redirige vers la page de connexion, avec `ReturnUrl` pour revenir ensuite à la page demandée.
+- Un utilisateur connecté sans le bon rôle est authentifié mais pas **autorisé** : le serveur sait qui il est et refuse l'accès (*forbid*). Le renvoyer vers la connexion serait absurde, puisque se reconnecter ne lui donnerait pas le rôle : il est redirigé vers `AccessDenied`.
+
+L'authentification par cookie transforme ces deux réponses en redirections `302`. Pour une API, on obtiendrait directement `401 Unauthorized` (non authentifié) et `403 Forbidden` (non autorisé).

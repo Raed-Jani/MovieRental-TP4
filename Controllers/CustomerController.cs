@@ -1,43 +1,28 @@
-using CinemaApp.Data;
 using CinemaApp.Models;
-using CinemaApp.ViewModels;
+using CinemaApp.Services;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.EntityFrameworkCore;
 
 namespace CinemaApp.Controllers;
 
+[Authorize(Roles = "Admin")]
 public class CustomerController : Controller
 {
-    private readonly RentalDbContext _db;
-    public CustomerController(RentalDbContext db) => _db = db;
+    private readonly ICustomerService _customers;
+    public CustomerController(ICustomerService customers) => _customers = customers;
 
-    // Method 1: Include
+    // Méthode 1 : Include
     public async Task<IActionResult> Index()
-    {
-        var query = _db.Customers.AsNoTracking()
-            .Include(c => c.MembershipType)
-            .OrderBy(c => c.Name);
+        => View(await _customers.GetAllWithMembershipAsync());
 
-        Console.WriteLine(query.ToQueryString());
-        return View(await query.ToListAsync());
-    }
-
-    // Method 2: Select into a ViewModel
+    // Méthode 2 : Select vers un ViewModel
     public async Task<IActionResult> IndexVm()
-    {
-        var query = _db.Customers.AsNoTracking()
-            .OrderBy(c => c.Name)
-            .Select(c => new CustomerListItem(
-                c.Name, c.Email, c.MembershipType!.Name, c.MembershipType.DiscountPercent));
+        => View("IndexVm", await _customers.GetListItemsAsync());
 
-        Console.WriteLine(query.ToQueryString());
-        return View("IndexVm", await query.ToListAsync());
-    }
-
-    public IActionResult Create()
+    public async Task<IActionResult> Create()
     {
-        LoadMemberships();
+        await LoadMemberships();
         return View();
     }
 
@@ -46,18 +31,17 @@ public class CustomerController : Controller
     {
         if (!ModelState.IsValid)
         {
-            LoadMemberships();
+            await LoadMemberships();
             ViewBag.Errors = ModelState.Values
                 .SelectMany(v => v.Errors).Select(e => e.ErrorMessage).ToList();
             return View(c);
         }
-        _db.Customers.Add(c);
-        await _db.SaveChangesAsync();
+        await _customers.CreateAsync(c);
         return RedirectToAction(nameof(Index));
     }
 
-    private void LoadMemberships() =>
-        ViewBag.Memberships = _db.MembershipTypes.AsNoTracking()
+    private async Task LoadMemberships() =>
+        ViewBag.Memberships = (await _customers.GetMembershipTypesAsync())
             .Select(m => new SelectListItem { Text = m.Name, Value = m.Id.ToString() })
             .ToList();
 }

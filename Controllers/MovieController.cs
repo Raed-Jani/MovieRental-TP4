@@ -3,6 +3,7 @@ using CinemaApp.Services;
 using CinemaApp.ViewModels;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
+using Microsoft.AspNetCore.Authorization;
 
 namespace CinemaApp.Controllers;
 
@@ -22,6 +23,7 @@ public MovieController(IMovieService movies, IGenreService genres,
     _reviews = reviews;
 }
 
+    [AllowAnonymous]
     public async Task<IActionResult> Index(string? sortOrder, int page = 1, int pageSize = 5)
     {
         var result = await _movies.GetPagedAsync(sortOrder, page, pageSize);
@@ -35,12 +37,14 @@ public MovieController(IMovieService movies, IGenreService genres,
         });
     }
 
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Create()
     {
         await LoadGenres();
         return View();
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Create([Bind("Name,GenreId")] Movie movie)
     {
@@ -49,6 +53,7 @@ public MovieController(IMovieService movies, IGenreService genres,
         return RedirectToAction(nameof(Index));
     }
 
+    [AllowAnonymous]
     public async Task<IActionResult> Details(int id)
     {
         var movie = await _movies.GetByIdAsync(id);
@@ -65,6 +70,7 @@ public MovieController(IMovieService movies, IGenreService genres,
         });
     }
 
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Edit(int id)
     {
         var movie = await _movies.GetByIdAsync(id);
@@ -73,6 +79,7 @@ public MovieController(IMovieService movies, IGenreService genres,
         return View(movie);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Edit(int id, [Bind("Id,Name,GenreId,RowVersion")] Movie movie)
     {
@@ -93,18 +100,21 @@ public MovieController(IMovieService movies, IGenreService genres,
         }
     }
 
+    [Authorize(Roles = "Admin")]
     public async Task<IActionResult> Delete(int id)
     {
         var movie = await _movies.GetByIdAsync(id);
         return movie is null ? NotFound() : View(movie);
     }
 
+    [Authorize(Roles = "Admin")]
     [HttpPost, ActionName(nameof(Delete)), ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteConfirmed(int id)
     {
         return await _movies.DeleteAsync(id) ? RedirectToAction(nameof(Index)) : NotFound();
     }
 
+    [Authorize]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Rent(int id, int customerId)
     {
@@ -113,6 +123,7 @@ public MovieController(IMovieService movies, IGenreService genres,
         return RedirectToAction(nameof(Details), new { id });
     }
 
+    [Authorize]
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> AddReview(int id,
         [Bind("Author", "Rating", "Comment", "Tags", Prefix = "NewReview")] Review review)

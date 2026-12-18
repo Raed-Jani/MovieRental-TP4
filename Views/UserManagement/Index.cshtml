@@ -1,0 +1,16 @@
+@model List<CinemaApp.ViewModels.UserListItemVm>
+@{ ViewData["Title"] = "Utilisateurs"; }
+
+<h1>Utilisateurs</h1>
+
+<table class="table">
+    <thead>
+        <tr><th>E-mail</th><th>Ville</th></tr>
+    </thead>
+    <tbody>
+    @foreach (var u in Model)
+    {
+        <tr><td>@u.Email</td><td>@u.City</td></tr>
+    }
+    </tbody>
+</table>

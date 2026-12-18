@@ -11,32 +11,35 @@ public interface IGenreService
     Task<List<Genre>> GetAllOrderedAsync();
     Task<List<GenreCountVm>> GetMovieCountByGenreAsync();   // 6
     Task<bool> CanDeleteGenreAsync(Guid genreId);           // 8
+    Task CreateAsync(Genre genre);
 }
 
 public class GenreService : IGenreService
 {
     private readonly IGenericRepository<Genre, ApplicationDbContext> _genres;
     private readonly IMovieRepository _movies;
+    private readonly IUnitOfWork<ApplicationDbContext> _uow;
 
-    public GenreService(IGenericRepository<Genre, ApplicationDbContext> genres, IMovieRepository movies)
+    public GenreService(
+        IGenericRepository<Genre, ApplicationDbContext> genres,
+        IMovieRepository movies,
+        IUnitOfWork<ApplicationDbContext> uow)
     {
         _genres = genres;
         _movies = movies;
+        _uow = uow;
     }
 
     public async Task<List<Genre>> GetAllOrderedAsync() =>
         await _genres.Query().AsNoTracking().OrderBy(g => g.Name).ToListAsync();
 
-    // 6. GroupBy + Count + OrderByDescending, genres vides inclus
     public async Task<List<GenreCountVm>> GetMovieCountByGenreAsync()
     {
-        // GROUP BY en SQL : seuls les genres qui ont au moins un film apparaissent
         var counts = await _movies.Query()
             .GroupBy(m => m.GenreId)
             .Select(g => new { GenreId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.GenreId, x => x.Count);
 
-        // On repart de TOUS les genres pour garder ceux à 0 film
         var genres = await _genres.Query().AsNoTracking().ToListAsync();
 
         return genres
@@ -50,8 +53,12 @@ public class GenreService : IGenreService
             .ToList();
     }
 
-    // 8. Any : le genre est supprimable s'il n'existe aucun film de ce genre
     public async Task<bool> CanDeleteGenreAsync(Guid genreId) =>
         !await _movies.Query().AnyAsync(m => m.GenreId == genreId);
-        // équivalent avec All : await _movies.Query().AllAsync(m => m.GenreId != genreId);
+
+    public async Task CreateAsync(Genre genre)
+    {
+        await _genres.AddAsync(genre);
+        await _uow.SaveChangesAsync();
+    }
 }
