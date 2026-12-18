@@ -210,3 +210,25 @@ threads concurrently using the same instance of DbContext.
 Un service ne doit dépendre que de services de durée de vie **égale ou plus longue** que la sienne (singleton → singleton ; scoped → scoped ou singleton ; transient → n'importe lequel). `MovieService`, qui dépend d'un `DbContext` scoped, doit donc être *scoped*. À l'inverse, `ReviewRepository` peut rester singleton, car il ne contient qu'un `MongoClient`, conçu pour être partagé et thread-safe, et ne dépend d'aucun service scoped.
 
 En production, la validation des scopes est désactivée par défaut : l'erreur ne serait pas signalée au démarrage, et c'est au développeur de respecter cette règle.
+
+## Partie II : Identity
+
+### Q6 : Où placer Identity ?
+
+J'ai choisi un **troisième contexte dédié**, `AppIdentityDbContext` (base `CinemaIdentityDb`), plutôt que d'ajouter Identity à `ApplicationDbContext` (catalogue) ou à `RentalDbContext` (locations).
+
+Chaque contexte de la solution correspond à **une responsabilité** : le catalogue (films, genres), les locations (clients, abonnements, locations) et, désormais, l'identité (comptes, mots de passe hachés, rôles). Placer les tables `AspNet*` dans l'un des deux autres mélangerait des préoccupations sans lien métier. Un contexte séparé permet aussi :
+
+- d'isoler les données sensibles (droits d'accès, sauvegardes et chiffrement propres) ;
+- d'avoir un historique de migrations indépendant (`Migrations/Identity`), sans polluer ceux du catalogue et des locations ;
+- de remplacer ou de faire évoluer le système d'authentification sans toucher aux données métier.
+
+**Conséquence sur `ApplicationUser`.** La propriété `CustomerId` référence un `Customer` situé dans une **autre base**. Une clé étrangère entre deux bases n'est pas possible (comme pour `Rental.MovieId` au TP3) : c'est donc une référence **logique**, dont la cohérence est garantie par le code et non par SQL Server. Elle est nullable, ce qui prépare la création paresseuse du client (Q8).
+
+**Tables créées par la migration `InitIdentity`** (base `CinemaIdentityDb`) :
+
+![Tables AspNet*](docs/q6-tables-identity.png)
+
+La table `AspNetUsers` contient les colonnes ajoutées par `ApplicationUser`, `City` (`nvarchar`, nullable) et `CustomerId` (`int`, nullable) :
+
+![Colonnes de AspNetUsers](docs/q6-colonnes-aspnetusers.png)
