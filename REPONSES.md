@@ -289,3 +289,26 @@ J'ai forcé un échec de la seconde écriture en utilisant un type d'abonnement 
 L'erreur est journalisée dans le terminal :
 
 ![Erreur journalisée](docs/q8-echec-terminal.png)
+
+### II.3 : Rôles et données initiales
+
+Au démarrage, `IdentitySeeder.SeedAsync` crée les rôles `Admin` et `Customer` ainsi qu'un compte administrateur, seulement s'ils n'existent pas (opération idempotente : plusieurs démarrages ne créent aucun doublon). Les nouveaux inscrits reçoivent le rôle `Customer`.
+
+**Le mot de passe de l'administrateur n'apparaît ni dans le code ni dans un `appsettings.json` versionné.** Il est stocké dans les *User Secrets*, dans un fichier situé hors du dépôt (`%APPDATA%\Microsoft\UserSecrets\<UserSecretsId>\secrets.json`) :
+
+```
+dotnet user-secrets init
+dotnet user-secrets set "Admin:Email" "admin@cinema.com"
+dotnet user-secrets set "Admin:Password" "<mot de passe>"
+```
+
+Il est lu par `IConfiguration`, comme n'importe quel réglage :
+
+```csharp
+var email = config["Admin:Email"];
+var password = config["Admin:Password"];
+```
+
+Le système de configuration fusionne `appsettings.json`, les User Secrets (en Development) et les variables d'environnement : en production, la même clé est fournie par la variable `Admin__Password`, sans modifier le code. Si les valeurs sont absentes, le compte n'est pas créé et un avertissement est journalisé. Limite : les User Secrets sont stockés en clair sur le poste du développeur, ce n'est pas du chiffrement, seulement un moyen de les garder hors du dépôt Git.
+
+![Rôles et utilisateurs en base](docs/ii3-roles.png)
