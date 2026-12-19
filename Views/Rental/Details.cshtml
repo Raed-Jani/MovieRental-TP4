@@ -1,0 +1,8 @@
+@model CinemaApp.ViewModels.RentalDetailsVm
+@{ ViewData["Title"] = "Détails de la location"; }
+
+<h1>Location n° @Model.RentalId</h1>
+<p><strong>Film :</strong> @Model.MovieTitle</p>
+<p><strong>Date :</strong> @Model.RentedAt.ToLocalTime().ToString("g")</p>
+<p><strong>Client :</strong> @Model.CustomerName (@Model.CustomerEmail)</p>
+<a asp-action="MesLocations">Retour</a>

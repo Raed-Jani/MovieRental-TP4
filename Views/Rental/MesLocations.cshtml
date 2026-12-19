@@ -20,7 +20,7 @@ else
 {
     <table class="table">
         <thead>
-            <tr><th>Film</th><th>Date</th></tr>
+            <tr><th>Film</th><th>Date</th><th></th></tr>
         </thead>
         <tbody>
         @foreach (var r in Model)
@@ -28,6 +28,7 @@ else
             <tr>
                 <td>@r.MovieTitle</td>
                 <td>@r.RentedAt.ToLocalTime().ToString("g")</td>
+                <td><a asp-action="Details" asp-route-id="@r.RentalId">Détails</a></td>
             </tr>
         }
         </tbody>

@@ -69,4 +69,10 @@ public class RentalController : Controller
 
         return View(await _rentals.GetRentalHistoryAsync(user.CustomerId.Value));
     }
+    // VERSION VULNÉRABLE (Q11)
+public async Task<IActionResult> Details(int id)
+{
+    var vm = await _rentals.GetRentalDetailsAsync(id);
+    return vm is null ? NotFound() : View(vm);
+}
 }

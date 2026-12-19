@@ -167,4 +167,26 @@ public class RentalService : IRentalService
 
         return counts.Count == 0 ? 0 : counts.Average();
     }
+    // VERSION VULNÉRABLE (Q11) : aucune vérification de propriété
+public async Task<RentalDetailsVm?> GetRentalDetailsAsync(int rentalId)
+{
+    var rental = await _rentals.Query().AsNoTracking()
+        .Include(r => r.Customer)
+        .FirstOrDefaultAsync(r => r.Id == rentalId);
+    if (rental is null) return null;
+
+    var title = await _movies.Query().AsNoTracking()
+        .Where(m => m.Id == rental.MovieId)
+        .Select(m => m.Name)
+        .FirstOrDefaultAsync();
+
+    return new RentalDetailsVm
+    {
+        RentalId = rental.Id,
+        MovieTitle = title ?? "(film supprimé)",
+        RentedAt = rental.RentedAt,
+        CustomerName = rental.Customer?.Name ?? "",
+        CustomerEmail = rental.Customer?.Email
+    };
+}
 }
