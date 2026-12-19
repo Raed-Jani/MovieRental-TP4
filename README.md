@@ -7,8 +7,9 @@ Application ASP.NET Core MVC (.NET 8) de location de films. Ce dépôt est la su
 - l'authentification et l'autorisation avec ASP.NET Core Identity (rôles `Admin` et `Customer`) ;
 - le scénario « un client connecté loue un film ; l'administrateur gère le catalogue ».
 
-**Compte rendu (réponses Q1 à Q11, SQL généré, captures des scénarios) : [REPONSES.md](REPONSES.md).**
-Réponses des TP précédents : [REPONSES-TP2-TP3.md](REPONSES-TP2-TP3.md).
+**Compte rendu (réponses Q1 à Q11, SQL généré, captures des scénarios) : [Compte_rendu.pdf](Compte_rendu.pdf).**
+
+**Version Markdown  : [REPONSES.md](REPONSES.md)**
 
 ## Prérequis
 

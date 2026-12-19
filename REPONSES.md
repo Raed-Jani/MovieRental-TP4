@@ -1,6 +1,56 @@
-# TP4 : Compte rendu
+<div style="text-align:center; margin-top:140px">
 
-Dépôt : https://github.com/Raed-Jani/MovieRental-TP4. Projet basé sur le code de TP2 + TP3. Le sujet appelle `CatalogDbContext` le contexte du catalogue ; dans mon projet il s'appelle `ApplicationDbContext`.
+# TP4 : Compte rendu
+<!-- omit from toc -->
+**Frameworks de développement 2026-27**
+
+Architecture en couches, Repository générique et Identity
+
+**Nom et prénom : Raed Jani**
+
+Classe : GL3
+
+Dépôt Git : https://github.com/Raed-Jani/MovieRental-TP4
+
+</div>
+
+<div style="page-break-after: always;"></div>
+
+## Table des matières
+<!-- omit from toc -->
+- [TP4 : Compte rendu](#tp4--compte-rendu)
+  - [Table des matières](#table-des-matières)
+  - [Partie I](#partie-i)
+    - [Q1 : Erreur à la résolution du repository générique](#q1--erreur-à-la-résolution-du-repository-générique)
+    - [Q2 : Où appeler `SaveChangesAsync()` ?](#q2--où-appeler-savechangesasync-)
+    - [Q3 : Pourquoi `IReviewRepository` n'hérite-t-il pas d'`IGenericRepository<T>` ?](#q3--pourquoi-ireviewrepository-nhérite-t-il-pas-digenericrepositoryt-)
+    - [I.4 et I.5 : méthodes de service](#i4-et-i5--méthodes-de-service)
+    - [I.5 : Requêtes LINQ avancées (n°4) : SQL généré](#i5--requêtes-linq-avancées-n4--sql-généré)
+    - [Q4 : Requête traversant deux contextes (`GetRentalHistoryAsync`)](#q4--requête-traversant-deux-contextes-getrentalhistoryasync)
+    - [Q5 : `MovieService` enregistré en singleton (captive dependency)](#q5--movieservice-enregistré-en-singleton-captive-dependency)
+  - [Partie II : Identity](#partie-ii--identity)
+    - [Q6 : Où placer Identity ?](#q6--où-placer-identity-)
+    - [II.1 : Inscription avec ville et politique de mot de passe](#ii1--inscription-avec-ville-et-politique-de-mot-de-passe)
+    - [Q7 : Ordre de `UseAuthentication()` et `UseAuthorization()`](#q7--ordre-de-useauthentication-et-useauthorization)
+    - [Q8 : Deux écritures dans deux bases (inscription et création du client)](#q8--deux-écritures-dans-deux-bases-inscription-et-création-du-client)
+    - [II.3 : Rôles et données initiales](#ii3--rôles-et-données-initiales)
+    - [II.4 : Autorisation](#ii4--autorisation)
+    - [Q9 : Utilisateur non connecté et utilisateur sans le bon rôle](#q9--utilisateur-non-connecté-et-utilisateur-sans-le-bon-rôle)
+    - [II.5 Scénario complet : louer un film](#ii5-scénario-complet--louer-un-film)
+    - [Q10 : Concurrence (deux clients, même film)](#q10--concurrence-deux-clients-même-film)
+    - [Q11 : Accès à la location d'un autre client](#q11--accès-à-la-location-dun-autre-client)
+  - [Partie III : Scénarios](#partie-iii--scénarios)
+    - [Scénario 1 : anonyme, catalogue](#scénario-1--anonyme-catalogue)
+    - [Scénario 2 : anonyme, Mes locations](#scénario-2--anonyme-mes-locations)
+    - [Scénario 3 : inscription avec ville](#scénario-3--inscription-avec-ville)
+    - [Scénario 4 : location d'un film disponible](#scénario-4--location-dun-film-disponible)
+    - [Scénario 5 : même client, même film](#scénario-5--même-client-même-film)
+    - [Scénario 6 : client sur `Genre/Create`](#scénario-6--client-sur-genrecreate)
+    - [Scénario 7 : l'admin crée un genre](#scénario-7--ladmin-crée-un-genre)
+    - [Scénario 8 : liste des utilisateurs](#scénario-8--liste-des-utilisateurs)
+  - [Ce qui n'a pas marché et comment je l'ai résolu](#ce-qui-na-pas-marché-et-comment-je-lai-résolu)
+
+<div style="page-break-after: always;"></div>
 
 ## Partie I
 
@@ -265,7 +315,10 @@ La politique est configurée par `Configure<IdentityOptions>` : 8 caractères mi
 - le formulaire d'inscription (`[StringLength(100, MinimumLength = 8)]` dans `InputModel`) refuse un mot de passe trop court avant l'envoi ;
 - Identity (`UserManager.CreateAsync`) applique les règles sur les chiffres et les majuscules.
 
+La capture ci-dessous montre le refus par Identity d'un mot de passe sans chiffre ni majuscule.
+
 ![Mot de passe trop court refusé par le formulaire](docs/ii1-motdepasse-refuse.png)
+
 
 Le champ **Ville** est ajouté au formulaire (`InputModel`, vue et `OnPostAsync`). L'utilisateur est bien enregistré avec sa ville :
 

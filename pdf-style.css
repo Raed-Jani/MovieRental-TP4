@@ -1,0 +1,32 @@
+h1 {
+  font-size: 30px;
+  text-align: center;
+}
+
+/* Parties : Partie I, Partie II, Partie III... */
+h2 {
+  font-size: 24px;
+  font-weight: 700;
+  color: #b1621d;
+  border-bottom: 3px solid #b1621d;
+  padding-bottom: 4px;
+  margin-top: 32px;
+  page-break-after: avoid;
+}
+
+/* Questions : Q1, Q2... et sections II.x */
+h3 {
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+  background: #b1621d;
+  padding: 6px 12px;
+  border-radius: 4px;
+  margin-top: 26px;
+  page-break-after: avoid;
+}
+
+/* Évite de couper les blocs de code, tableaux et images entre deux pages */
+pre, table, img {
+  page-break-inside: avoid;
+}
