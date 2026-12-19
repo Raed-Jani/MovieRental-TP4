@@ -1,6 +1,6 @@
 # TP4 : Compte rendu
 
-Dépôt : `<https://github.com/Raed-Jani/MovieRental-TP4>`. Projet basé sur le code de TP2 + TP3. Le sujet appelle `CatalogDbContext` le contexte du catalogue ; dans mon projet il s'appelle `ApplicationDbContext`.
+Dépôt : https://github.com/Raed-Jani/MovieRental-TP4. Projet basé sur le code de TP2 + TP3. Le sujet appelle `CatalogDbContext` le contexte du catalogue ; dans mon projet il s'appelle `ApplicationDbContext`.
 
 ## Partie I
 
@@ -282,6 +282,8 @@ Le champ **Ville** est ajouté au formulaire (`InputModel`, vue et `OnPostAsync`
 | `UseAuthentication()` puis `UseAuthorization()` | `200`, la page s'affiche |
 | `UseAuthorization()` puis `UseAuthentication()` | `302` vers `/Identity/Account/Login?ReturnUrl=%2FGenre%2FCreate` : **redirigé vers la connexion alors que je suis connecté en administrateur** |
 
+**État initial.** Mon `Program.cs` ne contenait pas `UseAuthentication()` : seul `UseAuthorization()` était présent. L'application fonctionnait malgré tout, car depuis .NET 7 `WebApplication` insère automatiquement le middleware d'authentification lorsque des services d'authentification sont enregistrés, ce qui est le cas avec `AddDefaultIdentity`. J'ai ajouté `UseAuthentication()` explicitement avant `UseAuthorization()` (c'est la pratique recommandée), puis j'ai inversé les deux appels pour le test.
+
 ![Ordre correct](docs/q7-ordre-correct.png)
 
 ![Ordre inversé](docs/q7-ordre-inverse.png)
@@ -303,7 +305,7 @@ L'utilisateur (`CinemaIdentityDb`) et le client (`CinemaRentalDb`) sont écrits 
 
 **Stratégie implémentée : tentative à l'inscription, création paresseuse en filet.**
 
-La méthode `EnsureCustomerAsync` (`UserCustomerService`) crée le client dans `RentalDbContext`, puis enregistre son identifiant dans `ApplicationUser.CustomerId`. Elle est appelée à l'inscription dans un `try/catch`, et elle est appelée de nouveau dans RentalController.Louer, avant toute location. Elle est **idempotente** : si le lien existe déjà et que le client existe réellement, elle ne fait rien.
+La méthode `EnsureCustomerAsync` (`UserCustomerService`) crée le client dans `RentalDbContext`, puis enregistre son identifiant dans `ApplicationUser.CustomerId`. Elle est appelée à l'inscription dans un `try/catch`, et elle est appelée de nouveau dans `RentalController.Louer`, avant toute location. Elle est **idempotente** : si le lien existe déjà et que le client existe réellement, elle ne fait rien.
 
 Je la juge la plus robuste pour trois raisons :
 
@@ -319,7 +321,7 @@ Je la juge la plus robuste pour trois raisons :
 
 ![Client créé dans la base des locations](docs/q8-nominal-rental.png)
 
-L'utilisateur test@example.com, créé avant cette fonctionnalité, garde CustomerId = NULL : le client sera créé à sa première location (création paresseuse).
+L'utilisateur `test@example.com`, créé avant cette fonctionnalité, garde `CustomerId = NULL` : le client sera créé à sa première location (création paresseuse).
 
 **Preuve de la robustesse (échec forcé).**
 
@@ -398,7 +400,7 @@ L'authentification par cookie transforme ces deux réponses en redirections `302
 
 1. L'utilisateur courant est obtenu par `_userManager.GetUserId(User)` : l'identité vient de la session, jamais du formulaire. Si le client n'existe pas encore, il est créé à ce moment-là (`EnsureCustomerAsync`, création paresseuse de la Q8).
 2. `RentalService.RentAsync` vérifie que le film existe, qu'il est disponible (`IsAvailable`) et que le client existe.
-3. Il passe `IsAvailable` à `false` (`ApplicationDbContext (catalogue)`), puis crée le `Rental` (`RentalDbContext (locations)`). Si la seconde écriture échoue, `IsAvailable` est remis à `true` (compensation).
+3. Il passe `IsAvailable` à `false` dans `ApplicationDbContext (catalogue)`, puis crée le `Rental` dans `RentalDbContext (locations)`. Si la seconde écriture échoue, `IsAvailable` est remis à `true` (compensation).
 4. L'utilisateur est redirigé vers **Mes locations**, qui ne renvoie que les locations de l'utilisateur courant.
 
 ### Q10 : Concurrence (deux clients, même film)
@@ -444,6 +446,7 @@ Si quelqu'un a modifié le film entre-temps, la condition ne correspond plus : *
 - c'est la stratégie « la base gagne » : on refuse la seconde opération. Écraser (« le client gagne ») reviendrait à louer deux fois.
 
 **Limite.** `RowVersion` protège la ligne du catalogue, pas l'atomicité entre les deux bases : si l'étape 2 échoue après l'étape 1, la compensation (Q8) reste nécessaire. Le même jeton protège aussi l'action `Edit` d'un film.
+
 Le code de test (version sans protection, action de déclenchement et pause) a été supprimé après les captures.
 
 ### Q11 : Accès à la location d'un autre client
@@ -478,8 +481,8 @@ Le contrôle est dans la **couche service** et non dans la vue ou le contrôleur
 |---|---|---|---|
 | 1 | Anonyme ouvre le catalogue | Liste affichée, pas de lien « Mes locations » | Conforme (capture 1) |
 | 2 | Anonyme tente `/Rental/MesLocations` | Redirection vers la connexion | Conforme (capture 2) |
-| 3 | Inscription avec ville | Utilisateur + client créés | Conforme (captures 3a, 3b) |
-| 4 | Client loue un film disponible | Location créée, film indisponible | Conforme (captures 4a, 4b) |
+| 3 | Inscription avec ville | Utilisateur + client créés | Conforme (voir ci-dessous) |
+| 4 | Client loue un film disponible | Location créée, film indisponible | Conforme (voir ci-dessous) |
 | 5 | Même client loue le même film | Refus avec message métier | Conforme (capture 5) |
 | 6 | Client tente `Genre/Create` | Accès refusé | Conforme (capture 6) |
 | 7 | Admin crée un genre | Succès | Conforme (capture 7) |
@@ -505,13 +508,13 @@ L'utilisateur est créé avec sa ville, puis son client est créé dans la base 
 
 ### Scénario 4 : location d'un film disponible
 
-La location apparaît dans « Mes locations », et la page du film n'affiche plus le bouton « Louer » ni la mention de disponibilité.
+La location apparaît dans « Mes locations », L'indisponibilité du film est visible dans le scénario 5.
 
 ![Location enregistrée](docs/scenario-4.png)
 
 ### Scénario 5 : même client, même film
 
-Un second clic sur « Louer » est refusé par le service avec le message « Ce film est déjà loué. ».
+Un second clic sur « Louer » est refusé par le service avec le message « Ce film est déjà loué. ».c'est le film llllll, loué par `test2@example.com` à 9:09 PM (visible sur la capture du scénario 4)
 
 ![Refus métier](docs/scenario-5.png)
 
@@ -544,7 +547,7 @@ Un client connecté (`test2@example.com`) est redirigé vers `AccessDenied` (voi
 | Scaffolding Identity en échec (2) : « `--userClass` cannot be used when using an existing DbContext » | Mon `AppIdentityDbContext` hérite déjà de `IdentityDbContext<ApplicationUser>` | Option `--userClass` retirée |
 | Commande du scaffolder coupée en deux : « ApplicationUser: command not found » | La commande avait été collée sur deux lignes | Relancée sur une seule ligne, avec les guillemets |
 | 9 avertissements de nullabilité dans `Register.cshtml.cs` | J'avais ajouté `#nullable enable` dans un fichier généré avec `#nullable disable` | Directive retirée et `City` déclaré sans `?` |
-| Q7 : redirection vers la connexion malgré une session administrateur | `UseAuthorization()` placé avant `UseAuthentication()` : l'utilisateur est vu comme anonyme | Ordre remis à `UseAuthentication()` puis `UseAuthorization()` (voir la Q7) |
+| Q7 : `UseAuthentication()` absent de `Program.cs` | Le middleware n'était pas appelé explicitement : seul `UseAuthorization()` était présent. Les rôles fonctionnaient quand même, car .NET 8 ajoute l'authentification automatiquement quand des services d'authentification sont enregistrés (`AddDefaultIdentity`) | Ajout explicite de `UseAuthentication()` avant `UseAuthorization()`. Pour la Q7, j'ai ensuite inversé volontairement les deux appels pour observer la redirection vers la connexion d'un administrateur connecté, puis remis l'ordre correct (voir la Q7) |
 | Mot de passe de l'administrateur à ne pas versionner | Un secret dans le code ou dans `appsettings.json` serait visible dans Git | User Secrets, lus via `IConfiguration`, et `git grep` du mot de passe : aucun résultat |
 | Q5 : exception `A second operation was started on this context instance` | `MovieService` en singleton capturait un `DbContext` scoped | Retour à `AddScoped` (voir la Q5) |
 | Q10 : impossible de reproduire la double location par un simple test | La seconde requête arrivait après la première et voyait déjà « loué » | Pause de 500 ms entre la lecture et l'écriture, code de test supprimé après les captures |

@@ -1,167 +1,101 @@
-# CinemaApp: TP2 and TP3 (ASP.NET Core MVC, EF Core, MongoDB)
+# CinemaApp : TP4 (architecture en couches, repository générique, Identity)
 
-## Prerequisites
+Application ASP.NET Core MVC (.NET 8) de location de films. Ce dépôt est la suite de **TP2 + TP3** (dépôt d'origine : https://github.com/Raed-Jani/cinema-app-tp2-tp3). Le TP4 y ajoute :
+
+- une architecture en couches (Controller → Service → Repository → DbContext) avec un repository générique ;
+- des requêtes LINQ avancées dans la couche service ;
+- l'authentification et l'autorisation avec ASP.NET Core Identity (rôles `Admin` et `Customer`) ;
+- le scénario « un client connecté loue un film ; l'administrateur gère le catalogue ».
+
+**Compte rendu (réponses Q1 à Q11, SQL généré, captures des scénarios) : [REPONSES.md](REPONSES.md).**
+Réponses des TP précédents : [REPONSES-TP2-TP3.md](REPONSES-TP2-TP3.md).
+
+## Prérequis
+
 - .NET 8 SDK
 - SQL Server LocalDB
 - MongoDB Community Server (local, port 27017)
-- EF tool: `dotnet tool install --global dotnet-ef --version 8.*`
+- Outil EF : `dotnet tool install --global dotnet-ef --version 8.*`
 
-## Run
+## Installation et lancement
+
+1. Créer la base de chaque contexte. Il y a **trois** contextes, donc `--context` est obligatoire sur chaque commande `dotnet ef` :
+
 ```
 dotnet ef database update --context ApplicationDbContext
 dotnet ef database update --context RentalDbContext
+dotnet ef database update --context AppIdentityDbContext
+```
+
+2. Définir l'administrateur dans les **User Secrets** (le mot de passe n'est jamais versionné, voir plus bas) :
+
+```
+dotnet user-secrets set "Admin:Email" "admin@cinema.com"
+dotnet user-secrets set "Admin:Password" "<un mot de passe de votre choix>"
+```
+
+Le mot de passe doit respecter la politique : 8 caractères minimum, au moins un chiffre et une majuscule.
+
+3. Lancer l'application :
+
+```
 dotnet run
 ```
-Two contexts, so `--context` is required on every `dotnet ef` command.
+
+L'application écoute sur `http://localhost:5084` (voir `Properties/launchSettings.json`). Au démarrage, `IdentitySeeder` crée les rôles `Admin` et `Customer` et le compte administrateur s'ils n'existent pas. Si les secrets sont absents, un avertissement est journalisé et le compte n'est pas créé.
+
+## Bases de données
+
+| Contexte | Contenu | Base | Migrations |
+|---|---|---|---|
+| `ApplicationDbContext` | Catalogue (Movie, Genre) | `CinemaDb` | `Migrations/Catalog` |
+| `RentalDbContext` | Clients, abonnements, locations (schéma `rental`) | `CinemaRentalDb` | `Migrations/Rental` |
+| `AppIdentityDbContext` | Comptes, rôles (tables `AspNet*`) | `CinemaIdentityDb` | `Migrations/Identity` |
+| MongoDB | Avis des clients | `CinemaReviews`, collection `reviews` | aucune |
+
+Les chaînes de connexion sont dans `appsettings.json` (`DefaultConnection`, `DefaultConnection2`, `DefaultConnection3`, section `Mongo`). Aucune clé étrangère ne relie les bases : `Rental.MovieId` et `ApplicationUser.CustomerId` sont des références **logiques**.
 
 ## Architecture
-- `ApplicationDbContext`: catalogue (Movie, Genre), database `CinemaDb`
-- `RentalDbContext`: rentals (Customer, MembershipType, Rental), database `CinemaRentalDb`, schema `rental`
-- MongoDB: customer reviews (database `CinemaReviews`, collection `reviews`)
 
-## TP2
-(Genre–Movie relation, Movie CRUD, sorting and pagination, second DbContext, MongoDB reviews)
-
-## TP3
-(Relations and DeleteBehavior, seed data, customers, movie rental across two databases, reviews and average rating)
-
-## Réponses écrites
-
-# Réponses écrites - TP2 et TP3
-
-## TP2
-
-### Relation Genre-Movie
-
-`Movie` contient la clé étrangère `GenreId` et la propriété de navigation `Genre`. `Genre` contient `ICollection<Movie> Movies`.
-
-EF Core déduit une relation un-à-plusieurs : un genre peut contenir plusieurs films, mais un film possède un seul genre. Comme `GenreId` n’est pas nullable, un film doit obligatoirement avoir un genre.
-
-### CRUD de Movie
-
-`Include(m => m.Genre)` charge le genre du film avec le film. Sans `Include`, la propriété `Genre` n’est pas chargée automatiquement.
-
-Create et Edit utilisent une liste déroulante (`SelectList`) pour choisir le genre. Delete se fait en deux étapes : une page de confirmation en GET, puis une suppression en POST. Un GET ne doit jamais modifier les données.
-
-`[ValidateAntiForgeryToken]` protège contre les attaques CSRF. `[Bind]` limite les propriétés reçues depuis le formulaire et protège contre le sur-postage.
-
-### Tri et pagination
-
-Le tri est fait avec `OrderBy` ou `OrderByDescending`. La pagination utilise `Skip` et `Take`.
-
-La requête reste un `IQueryable`, donc EF Core traduit le tri et la pagination en SQL Server. Les données ne sont pas toutes chargées en mémoire.
-
-### Deux DbContext
-
-L’application utilise deux contextes et deux bases :
-
-- `ApplicationDbContext` : catalogue des films et genres dans `CinemaDb`.
-- `RentalDbContext` : clients, abonnements et locations dans `CinemaRentalDb`.
-
-Chaque contexte possède ses propres tables et son propre historique de migrations. Avec deux contextes, il faut toujours préciser `--context` dans les commandes EF Core.
-
-```powershell
-dotnet ef migrations add NomMigration --context ApplicationDbContext
-dotnet ef database update --context ApplicationDbContext
+```
+Controllers  →  Services  →  Repositories  →  DbContext
 ```
 
-`HasDefaultSchema("rental")` place les tables de location dans le schéma `rental`.
+Un contrôleur ne référence jamais un `DbContext`.
 
-Une clé étrangère ne peut pas relier deux bases différentes. Ainsi, `Rental.MovieId` est une référence logique vers un film ; sa validité est vérifiée par le code.
-
-## TP3
-
-### Finalisation des bases
-
-`Customer` appartient au contexte de location avec `MembershipType` et `Rental`.
-
-`ApplicationDbContext` conserve seulement les films et genres. `RentalDbContext` gère les clients, abonnements et locations.
-
-### Clients : Include, ViewModel et AsNoTracking
-
-Avec :
-
-```csharp
-.Include(c => c.MembershipType)
+```
+├─ Controllers/    MVC (Movie, Genre, Customer, Rental, Review, UserManagement)
+├─ Services/       logique métier et requêtes LINQ (MovieService, GenreService, RentalService, ...)
+├─ Repositories/   IGenericRepository<T, TContext>, IMovieRepository, IReviewRepository (MongoDB), IUnitOfWork<TContext>
+├─ Data/           les trois DbContext, IdentitySeeder, données initiales
+├─ Models/         entités (Movie, Genre, Customer, Rental, ApplicationUser, Review)
+├─ ViewModels/     modèles de présentation
+├─ Views/          vues Razor
+└─ Areas/Identity/ pages Identity (Register, Login, Logout)
 ```
 
-EF Core charge chaque client avec son type d’abonnement. La vue peut donc afficher le nom de l’abonnement et le pourcentage de remise.
+- Le repository générique prend un second paramètre de type `TContext`, afin que le conteneur d'injection sache quel contexte utiliser (voir la Q1).
+- `SaveChangesAsync()` n'est appelé que dans les services, via `IUnitOfWork<TContext>` (voir la Q2).
+- `ReviewRepository` (MongoDB) n'hérite pas du repository générique (voir la Q3).
 
-Avec un ViewModel, on sélectionne seulement les colonnes nécessaires : nom, email, abonnement et remise. Cela évite de charger des données inutiles.
+## Rôles et accès
 
-`AsNoTracking()` est utilisé pour les données en lecture seule. EF Core ne suit pas les objets chargés, ce qui réduit l’utilisation de mémoire et améliore les performances. En contrepartie, les modifications faites sur ces objets ne sont pas enregistrées automatiquement.
+| Ressource | Règle |
+|---|---|
+| Liste et détails des films, liste des genres | Accès anonyme |
+| Création, modification, suppression de films ; création de genres ; liste des clients | Rôle `Admin` |
+| Liste des utilisateurs (e-mail, ville) | Rôle `Admin` |
+| Louer un film, Mes locations, détails d'une location, ajout d'un avis | Utilisateur connecté |
 
-`ToQueryString()` permet d’afficher dans la console le SQL généré par EF Core.
+À l'inscription, l'utilisateur reçoit le rôle `Customer`, et un client est créé dans la base des locations (création paresseuse à la première location si cette étape a échoué).
 
-### ModelState
+## Sécurité
 
-`ModelState` contient les erreurs de liaison et de validation.
+- **Mot de passe de l'administrateur** : stocké dans les User Secrets (hors du dépôt), lu via `IConfiguration`. En production, utiliser la variable d'environnement `Admin__Password`.
+- **Jetons anti-falsification** : `[ValidateAntiForgeryToken]` sur toutes les actions POST.
+- **Contrôle de propriété** : un client ne peut consulter que ses propres locations (voir la Q11).
+- **Concurrence** : `RowVersion` sur `Movie` empêche la double location d'un même film (voir la Q10).
 
-```csharp
-ViewBag.Errors = ModelState.Values
-    .SelectMany(v => v.Errors)
-    .Select(e => e.ErrorMessage)
-    .ToList();
-```
+## Historique
 
-Ce code rassemble toutes les erreurs dans une liste. La vue les affiche en haut du formulaire. Les balises `asp-validation-for` affichent aussi l’erreur à côté de chaque champ.
-
-### Relations et DeleteBehavior
-
-Les relations sont définies par les clés étrangères et les propriétés de navigation.
-
-- `Genre → Movie` : un genre possède plusieurs films.
-- `MembershipType → Customer` : un abonnement possède plusieurs clients.
-- `Customer → Rental` : un client possède plusieurs locations.
-
-Pour `Genre → Movie`, le projet utilise `DeleteBehavior.Restrict`. Un genre ne peut donc pas être supprimé s’il contient encore des films.
-
-Pour `MembershipType → Customer` et `Customer → Rental`, le comportement actuel est `Cascade`. La suppression d’un parent supprime les enfants associés.
-
-### Seed data
-
-Le seed ajoute automatiquement des données initiales lors de l’application des migrations.
-
-Le catalogue contient des genres et des films. La base de location contient les types d’abonnement et les clients.
-
-Les clés primaires du seed doivent être fixes, même pour les identifiants `int`. EF Core utilise ces clés pour savoir quelle donnée ajouter, modifier ou supprimer dans les migrations suivantes.
-
-Il ne faut pas utiliser `Guid.NewGuid()` dans `OnModelCreating`, car l’identifiant changerait à chaque exécution.
-
-Pour les relations, on renseigne seulement les clés étrangères comme `GenreId` ou `MembershipTypeId`, et non les propriétés de navigation.
-
-Chaque contexte seed uniquement ses propres tables.
-
-### Location d’un film
-
-La location modifie deux bases différentes :
-
-1. Vérifier que le film existe et est disponible.
-2. Mettre `IsAvailable` à `false` dans la base catalogue.
-3. Ajouter une ligne `Rental` dans la base location.
-
-Les deux bases ne partagent pas une transaction EF Core unique. Si la création de la location échoue après avoir rendu le film indisponible, le service remet le film à disponible : c’est une compensation.
-
-`RowVersion` sert à la concurrence optimiste. Si deux utilisateurs essaient de louer le même film au même moment, une seule modification réussit. L’autre reçoit une `DbUpdateConcurrencyException`.
-
-### MongoDB : avis clients
-
-MongoDB stocke les avis des films. Un avis peut contenir une note, un commentaire, des tags, un spoiler ou une langue.
-
-Les opérations demandées sont :
-
-- récupérer les avis d’un film avec `Find` sur `MovieId` ;
-- ajouter un avis avec `InsertOneAsync` ;
-- calculer la moyenne des notes avec une agrégation MongoDB.
-
-Le film est chargé depuis SQL Server et les avis depuis MongoDB. Ils sont réunis dans `MovieDetailsViewModel`.
-
-| Élément | Catalogue | Location | Avis |
-|---|---|---|---|
-| Base | SQL Server | SQL Server | MongoDB |
-| Données | Films et genres | Clients, abonnements, locations | Avis |
-| Relations | Clés étrangères | Clés étrangères internes | Référence logique `MovieId` |
-| Migrations | EF Core | EF Core, historique séparé | Pas de migration EF |
-| Schéma | Tables fixes | Tables fixes | Documents flexibles |
-
-MongoDB accepte des documents avec des champs différents. On peut donc ajouter `Spoiler` ou `Language` sans modifier une migration SQL.
+Une partie par commit au minimum : repository générique et Unit of Work, services et LINQ, Identity, rôles et autorisation, location et sécurité, compte rendu.
