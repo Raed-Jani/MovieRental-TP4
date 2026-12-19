@@ -168,11 +168,12 @@ public class RentalService : IRentalService
         return counts.Count == 0 ? 0 : counts.Average();
     }
     // VERSION VULNÉRABLE (Q11) : aucune vérification de propriété
-public async Task<RentalDetailsVm?> GetRentalDetailsAsync(int rentalId)
+public async Task<RentalDetailsVm?> GetRentalDetailsAsync(int rentalId, int customerId)
 {
+    // Contrôle de propriété : la location doit appartenir au client demandeur
     var rental = await _rentals.Query().AsNoTracking()
         .Include(r => r.Customer)
-        .FirstOrDefaultAsync(r => r.Id == rentalId);
+        .FirstOrDefaultAsync(r => r.Id == rentalId && r.CustomerId == customerId);
     if (rental is null) return null;
 
     var title = await _movies.Query().AsNoTracking()

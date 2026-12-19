@@ -69,10 +69,14 @@ public class RentalController : Controller
 
         return View(await _rentals.GetRentalHistoryAsync(user.CustomerId.Value));
     }
-    // VERSION VULNÉRABLE (Q11)
-public async Task<IActionResult> Details(int id)
-{
-    var vm = await _rentals.GetRentalDetailsAsync(id);
-    return vm is null ? NotFound() : View(vm);
-}
+    public async Task<IActionResult> Details(int id)
+    {
+        var userId = _userManager.GetUserId(User);
+        var user = userId is null ? null : await _userManager.FindByIdAsync(userId);
+        if (user?.CustomerId is null) return NotFound();
+
+        // L'identité du demandeur vient de la session, jamais de l'URL
+        var vm = await _rentals.GetRentalDetailsAsync(id, user.CustomerId.Value);
+        return vm is null ? NotFound() : View(vm);
+    }
 }

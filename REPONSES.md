@@ -1,5 +1,7 @@
 # TP4 : Compte rendu
 
+Dépôt : `<https://github.com/Raed-Jani/MovieRental-TP4>`. Projet basé sur le code de TP2 + TP3. Le sujet appelle `CatalogDbContext` le contexte du catalogue ; dans mon projet il s'appelle `ApplicationDbContext`.
+
 ## Partie I
 
 ### Q1 : Erreur à la résolution du repository générique
@@ -29,7 +31,7 @@ public class GenericRepository<T, TContext> : IGenericRepository<T, TContext>
     where T : class
     where TContext : DbContext
 {
-    private readonly TContext _context;
+    protected readonly TContext _context;
     public GenericRepository(TContext context) { ... }
 }
 ```
@@ -88,6 +90,25 @@ Les avis sont stockés dans MongoDB, qui n'a ni `DbContext`, ni `DbSet`, ni suiv
 
 `IReviewRepository` est donc une interface indépendante, avec seulement les opérations utiles. Elle garde la même **règle d'architecture** (le service dépend d'une abstraction, jamais du client MongoDB directement), sans prétendre être un repository EF Core.
 
+### I.4 et I.5 : méthodes de service
+
+Les requêtes qui portent une règle métier sont écrites dans la couche Service, en syntaxe méthode. Les repositories ne fournissent que l'accès aux données (`IQueryable<T> Query()`). Aucun contrôleur ne référence plus un `DbContext` (`git grep -n "DbContext" -- Controllers` ne renvoie aucun résultat).
+
+| N° | Méthode | Service | Opérateurs |
+|---|---|---|---|
+| 1 | `GetMoviesByGenreNameAsync` | `MovieService` | `Include`, `Where` |
+| 2 | `GetAllOrderedAsync` | `MovieService` | `OrderBy`, `ThenBy` |
+| 3 | `GetByGenreIdAsync` | `MovieService` (via `IMovieRepository`) | `Where`, `Include` |
+| 4 | `GetAvailableByGenreAsync` | `MovieService` | `Where`, `OrderBy`/`ThenBy`, `Skip`, `Take`, `CountAsync` |
+| 5 | `GetMovieListAsync` | `MovieService` | `Select` vers `MovieListItemVm` |
+| 6 | `GetMovieCountByGenreAsync` | `GenreService` | `GroupBy`, `Count`, `OrderByDescending` |
+| 7 | `SearchAsync` | `MovieService` | `Where` chaînés sur `IQueryable` |
+| 8 | `CanDeleteGenreAsync` | `GenreService` | `Any` |
+| 9 | `GetLastRentalsAsync` | `RentalService` | `OrderByDescending`, `Take` |
+| 10 | `GetMostRentedMoviesAsync` | `RentalService` | `GroupBy`, `Count`, `Take` |
+| 11 | `GetNeverRentedMoviesAsync` | `RentalService` | `Distinct`, `Contains` (deux contextes) |
+| 12 | `GetAverageRentalsPerCustomerAsync` | `RentalService` | `Count`, `Average` |
+
 ### I.5 : Requêtes LINQ avancées (n°4) : SQL généré
 
 **Version correcte** (`IQueryable` composé, `ToListAsync()` en dernier), page 2 avec 2 films par page :
@@ -123,7 +144,7 @@ INNER JOIN [Genres] AS [g] ON [m].[GenreId] = [g].[Id]
 
 **Pourquoi un seul SQL est impossible.**
 
-`Rental` appartient à `RentalDbContext` (base `CinemaRentalDb`, schéma `rental`) et `Movie` à `ApplicationDbContext` (base `CinemaDb`). Ce sont deux modèles EF distincts, avec deux connexions et deux bases différentes. EF Core traduit une requête LINQ en **une seule instruction SQL**, envoyée par la connexion d'**un seul contexte**, et chaque contexte ne connaît que les entités de son propre modèle. Un `join` entre `Rentals` et `Movies` ne peut donc pas être traduit : EF Core lèverait une exception de traduction à l'exécution. De plus, `Rental.MovieId` n'est qu'une référence **logique** (TP3) : aucune clé étrangère ne relie les deux bases, et SQL Server ne sait pas faire de jointure transparente entre deux bases séparées via EF Core.
+`Rental` appartient à `RentalDbContext` (base `CinemaRentalDb`, schéma `rental`) et `Movie` à `ApplicationDbContext` (base `CinemaDb`). Ce sont deux modèles EF distincts, chacun avec sa propre connexion. Une requête LINQ est traduite en **une seule instruction SQL**, exécutée par la connexion d'**un seul contexte**, et chaque contexte ne connaît que les entités de son propre modèle : un `join` entre `Rentals` et `Movies` ne peut donc pas être traduit en un seul SQL. Même si les deux bases sont sur la même instance, seul du SQL écrit à la main avec des noms à trois parties (`CinemaDb.dbo.Movies`) pourrait les joindre, et EF Core ne sait pas le générer à partir de deux contextes. De plus, `Rental.MovieId` n'est qu'une référence **logique** (TP3) : aucune clé étrangère ne relie les deux bases.
 
 **Stratégie retenue : deux requêtes, puis assemblage en mémoire.**
 
@@ -239,11 +260,14 @@ La table `AspNetUsers` contient les colonnes ajoutées par `ApplicationUser`, `C
 
 ### II.1 : Inscription avec ville et politique de mot de passe
 
-La politique est configurée par `Configure<IdentityOptions>` : 8 caractères minimum, un chiffre et une majuscule obligatoires.
+La politique est configurée par `Configure<IdentityOptions>` : 8 caractères minimum, au moins un chiffre et une majuscule. Elle s'applique à deux niveaux :
 
-![Mot de passe refusé par Identity](docs/ii1-motdepasse-refuse.png)
+- le formulaire d'inscription (`[StringLength(100, MinimumLength = 8)]` dans `InputModel`) refuse un mot de passe trop court avant l'envoi ;
+- Identity (`UserManager.CreateAsync`) applique les règles sur les chiffres et les majuscules.
 
-Le champ **Ville** est ajouté au formulaire d'inscription (`InputModel`, vue et `OnPostAsync`). L'utilisateur est bien enregistré avec sa ville :
+![Mot de passe trop court refusé par le formulaire](docs/ii1-motdepasse-refuse.png)
+
+Le champ **Ville** est ajouté au formulaire (`InputModel`, vue et `OnPostAsync`). L'utilisateur est bien enregistré avec sa ville :
 
 ![Utilisateur en base](docs/ii1-utilisateur-ville.png)
 
@@ -279,7 +303,7 @@ L'utilisateur (`CinemaIdentityDb`) et le client (`CinemaRentalDb`) sont écrits 
 
 **Stratégie implémentée : tentative à l'inscription, création paresseuse en filet.**
 
-La méthode `EnsureCustomerAsync` (`UserCustomerService`) crée le client dans `RentalDbContext`, puis enregistre son identifiant dans `ApplicationUser.CustomerId`. Elle est appelée à l'inscription dans un `try/catch`, et elle sera appelée de nouveau à la première location. Elle est **idempotente** : si le lien existe déjà et que le client existe réellement, elle ne fait rien.
+La méthode `EnsureCustomerAsync` (`UserCustomerService`) crée le client dans `RentalDbContext`, puis enregistre son identifiant dans `ApplicationUser.CustomerId`. Elle est appelée à l'inscription dans un `try/catch`, et elle est appelée de nouveau dans RentalController.Louer, avant toute location. Elle est **idempotente** : si le lien existe déjà et que le client existe réellement, elle ne fait rien.
 
 Je la juge la plus robuste pour trois raisons :
 
@@ -295,7 +319,7 @@ Je la juge la plus robuste pour trois raisons :
 
 ![Client créé dans la base des locations](docs/q8-nominal-rental.png)
 
-L'utilisateur `test@example.com`, créé avant cette fonctionnalité, garde `CustomerId = NULL` : il sera réparé à sa première location.
+L'utilisateur test@example.com, créé avant cette fonctionnalité, garde CustomerId = NULL : le client sera créé à sa première location (création paresseuse).
 
 **Preuve de la robustesse (échec forcé).**
 
@@ -338,11 +362,14 @@ Le système de configuration fusionne `appsettings.json`, les User Secrets (en D
 |---|---|
 | Liste et détails des films | `[AllowAnonymous]` |
 | Création, édition, suppression de Movie | `[Authorize(Roles = "Admin")]` |
-| Création de Genre | `[Authorize(Roles = "Admin")]` sur la classe, `[AllowAnonymous]` sur `Index` |
-| Louer un film, avis | `[Authorize]` |
+| Liste des genres | `[AllowAnonymous]` |
+| Création de Genre | `[Authorize(Roles = "Admin")]` (sur la classe) |
+| Liste et création des clients | `[Authorize(Roles = "Admin")]` |
+| Louer un film, Mes locations, Détails d'une location | `[Authorize]` (sur la classe `RentalController`) |
+| Ajout d'un avis | `[Authorize]` |
 | Liste des utilisateurs (e-mail, ville) | `[Authorize(Roles = "Admin")]` (`UserManagementController`) |
 
-Les attributs sont posés action par action sur `MovieController` : un `[Authorize(Roles = "Admin")]` sur la classe se cumulerait avec celui d'une action et rendrait `Rent` réservé aux administrateurs.
+Les attributs sont posés action par action sur `MovieController` : un `[Authorize(Roles = "Admin")]` sur la classe se cumulerait avec celui d'une action et rendrait `AddReview` réservé aux administrateurs.
 
 ### Q9 : Utilisateur non connecté et utilisateur sans le bon rôle
 
@@ -371,7 +398,7 @@ L'authentification par cookie transforme ces deux réponses en redirections `302
 
 1. L'utilisateur courant est obtenu par `_userManager.GetUserId(User)` : l'identité vient de la session, jamais du formulaire. Si le client n'existe pas encore, il est créé à ce moment-là (`EnsureCustomerAsync`, création paresseuse de la Q8).
 2. `RentalService.RentAsync` vérifie que le film existe, qu'il est disponible (`IsAvailable`) et que le client existe.
-3. Il passe `IsAvailable` à `false` (`CatalogDbContext`), puis crée le `Rental` (`RentalDbContext`). Si la seconde écriture échoue, `IsAvailable` est remis à `true` (compensation).
+3. Il passe `IsAvailable` à `false` (`ApplicationDbContext (catalogue)`), puis crée le `Rental` (`RentalDbContext (locations)`). Si la seconde écriture échoue, `IsAvailable` est remis à `true` (compensation).
 4. L'utilisateur est redirigé vers **Mes locations**, qui ne renvoie que les locations de l'utilisateur courant.
 
 ### Q10 : Concurrence (deux clients, même film)
@@ -403,7 +430,7 @@ WHERE [Id] = @p1 AND [RowVersion] = @p2;
 
 Si quelqu'un a modifié le film entre-temps, la condition ne correspond plus : **0 ligne** est mise à jour et EF Core lève `DbUpdateConcurrencyException`.
 
-**Reproduction avec protection.** Avec le même test, un seul client réussit (ici le client 2) ; l'autre reçoit « Un autre utilisateur vient de louer ce film. ». Le client qui l'emporte varie d'un essai à l'autre, car l'ordre d'arrivée des écritures n'est pas déterministe.
+**Reproduction avec protection.** Avec le même test (mêmes deux requêtes simultanées, même pause de 500 ms), un seul client réussit (ici le client 2) ; l'autre reçoit « Un autre utilisateur vient de louer ce film. ». Le client qui l'emporte varie d'un essai à l'autre, car l'ordre d'arrivée des écritures n'est pas déterministe.
 
 ![Un succès et un refus](docs/q10-avec-protection.png)
 
@@ -417,3 +444,30 @@ Si quelqu'un a modifié le film entre-temps, la condition ne correspond plus : *
 - c'est la stratégie « la base gagne » : on refuse la seconde opération. Écraser (« le client gagne ») reviendrait à louer deux fois.
 
 **Limite.** `RowVersion` protège la ligne du catalogue, pas l'atomicité entre les deux bases : si l'étape 2 échoue après l'étape 1, la compensation (Q8) reste nécessaire. Le même jeton protège aussi l'action `Edit` d'un film.
+Le code de test (version sans protection, action de déclenchement et pause) a été supprimé après les captures.
+
+### Q11 : Accès à la location d'un autre client
+
+**La faille.** J'ai ajouté `Rental/Details/{id}`, protégée par `[Authorize]`. Connecté en `test2@example.com` (client 3), j'ai remplacé dans l'URL l'identifiant de ma location par `5`, qui est la location de Youssef Trabelsi (client 2) : la page affiche **le nom et l'e-mail de ce client**.
+
+![Lecture de la location d'un autre client](docs/q11-faille.png)
+
+`[Authorize]` vérifie seulement que l'utilisateur est **authentifié**, pas qu'il a le droit de voir **cette** ressource. L'action prenait l'identifiant dans l'URL et chargeait la location sans se demander à qui elle appartient. Comme les identifiants sont des entiers consécutifs, un attaquant peut tous les énumérer (`1, 2, 3, ...`).
+
+**Nom de la vulnérabilité.** C'est une **IDOR** (*Insecure Direct Object Reference*, référence directe non sécurisée à un objet), qui relève de la catégorie **Broken Access Control** (contrôle d'accès défaillant), en tête du Top 10 OWASP.
+
+**Correction : contrôle de propriété côté service.** L'identité du demandeur est déterminée par le serveur à partir de la session (`GetUserId(User)` puis `CustomerId`), jamais à partir de la requête. Le service ne renvoie la location que si elle appartient à ce client :
+
+```csharp
+.FirstOrDefaultAsync(r => r.Id == rentalId && r.CustomerId == customerId);
+```
+
+Le contrôle est dans la **couche service** et non dans la vue ou le contrôleur seul, pour qu'il s'applique à tous les appelants. Si la location n'existe pas ou appartient à quelqu'un d'autre, la réponse est la même, `404` : on ne révèle pas l'existence d'une ressource à qui n'y a pas droit.
+
+**Après correction**, ma propre location (n° 7) s'affiche toujours, et la location n° 5 d'un autre client renvoie 404.
+
+![Ma propre location s'affiche toujours](docs/q11-corrige-ok.png)
+
+![La location d'un autre client : 404](docs/q11-corrige.png)
+
+**Remarques.** Rendre les identifiants moins prévisibles (GUID) n'est pas une correction : il ne s'agit que d'obscurité, et le contrôle de propriété reste indispensable. Si un administrateur devait pouvoir consulter toutes les locations, on ajouterait une exception explicite par rôle.
