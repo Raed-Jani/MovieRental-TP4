@@ -6,7 +6,7 @@
 
 Architecture en couches, Repository générique et Identity
 
-**Nom et prénom : Raed Jani**
+**Travail individuel : Raed Jani**
 
 Classe : GL3
 
@@ -485,7 +485,7 @@ WHERE [Id] = @p1 AND [RowVersion] = @p2;
 
 Si quelqu'un a modifié le film entre-temps, la condition ne correspond plus : **0 ligne** est mise à jour et EF Core lève `DbUpdateConcurrencyException`.
 
-**Reproduction avec protection.** Avec le même test (mêmes deux requêtes simultanées, même pause de 500 ms), un seul client réussit (ici le client 2) ; l'autre reçoit « Un autre utilisateur vient de louer ce film. ». Le client qui l'emporte varie d'un essai à l'autre, car l'ordre d'arrivée des écritures n'est pas déterministe.
+**Reproduction avec protection.** Avec le même test (mêmes deux requêtes simultanées, même pause de 500 ms), un seul client réussit (ici le client 1) ; l'autre reçoit « Un autre utilisateur vient de louer ce film. ». Le client qui l'emporte varie d'un essai à l'autre, car l'ordre d'arrivée des écritures n'est pas déterministe.
 
 ![Un succès et un refus](docs/q10-avec-protection.png)
 
@@ -561,13 +561,13 @@ L'utilisateur est créé avec sa ville, puis son client est créé dans la base 
 
 ### Scénario 4 : location d'un film disponible
 
-La location apparaît dans « Mes locations », L'indisponibilité du film est visible dans le scénario 5.
+La location apparaît dans « Mes locations ». L'indisponibilité du film est visible dans le scénario 5.
 
 ![Location enregistrée](docs/scenario-4.png)
 
 ### Scénario 5 : même client, même film
 
-Un second clic sur « Louer » est refusé par le service avec le message « Ce film est déjà loué. ».c'est le film llllll, loué par `test2@example.com` à 9:09 PM (visible sur la capture du scénario 4)
+Un second clic sur « Louer » est refusé par le service avec le message « Ce film est déjà loué. ».C'est le film llllll, loué par `test2@example.com` à 9:09 PM (visible sur la capture du scénario 4)
 
 ![Refus métier](docs/scenario-5.png)
 
