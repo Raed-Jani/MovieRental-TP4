@@ -471,3 +471,81 @@ Le contrôle est dans la **couche service** et non dans la vue ou le contrôleur
 ![La location d'un autre client : 404](docs/q11-corrige.png)
 
 **Remarques.** Rendre les identifiants moins prévisibles (GUID) n'est pas une correction : il ne s'agit que d'obscurité, et le contrôle de propriété reste indispensable. Si un administrateur devait pouvoir consulter toutes les locations, on ajouterait une exception explicite par rôle.
+
+## Partie III : Scénarios
+
+| N° | Scénario | Résultat attendu | Résultat observé |
+|---|---|---|---|
+| 1 | Anonyme ouvre le catalogue | Liste affichée, pas de lien « Mes locations » | Conforme (capture 1) |
+| 2 | Anonyme tente `/Rental/MesLocations` | Redirection vers la connexion | Conforme (capture 2) |
+| 3 | Inscription avec ville | Utilisateur + client créés | Conforme (captures 3a, 3b) |
+| 4 | Client loue un film disponible | Location créée, film indisponible | Conforme (captures 4a, 4b) |
+| 5 | Même client loue le même film | Refus avec message métier | Conforme (capture 5) |
+| 6 | Client tente `Genre/Create` | Accès refusé | Conforme (capture 6) |
+| 7 | Admin crée un genre | Succès | Conforme (capture 7) |
+| 8 | Admin ouvre la liste des utilisateurs | E-mails et villes affichés | Conforme (capture 8) |
+
+### Scénario 1 : anonyme, catalogue
+
+![Catalogue en anonyme, sans lien Mes locations](docs/scenario-1.png)
+
+### Scénario 2 : anonyme, Mes locations
+
+Redirection vers `/Identity/Account/Login?ReturnUrl=%2FRental%2FMesLocations`.
+
+![Redirection vers la connexion](docs/scenario-2.png)
+
+### Scénario 3 : inscription avec ville
+
+L'utilisateur est créé avec sa ville, puis son client est créé dans la base des locations et lié par `CustomerId` (voir aussi la Q8).
+
+![Utilisateur avec ville et CustomerId](docs/q8-nominal-identity.png)
+
+![Client créé dans rental.Customers](docs/q8-nominal-rental.png)
+
+### Scénario 4 : location d'un film disponible
+
+La location apparaît dans « Mes locations », et la page du film n'affiche plus le bouton « Louer » ni la mention de disponibilité.
+
+![Location enregistrée](docs/scenario-4.png)
+
+### Scénario 5 : même client, même film
+
+Un second clic sur « Louer » est refusé par le service avec le message « Ce film est déjà loué. ».
+
+![Refus métier](docs/scenario-5.png)
+
+### Scénario 6 : client sur `Genre/Create`
+
+Un client connecté (`test2@example.com`) est redirigé vers `AccessDenied` (voir la Q9).
+
+![Accès refusé pour un client](docs/q9-client.png)
+
+### Scénario 7 : l'admin crée un genre
+
+![Genre créé par l'administrateur](docs/scenario-7.png)
+
+### Scénario 8 : liste des utilisateurs
+
+![Liste des utilisateurs (admin)](docs/scenario-8.png)
+
+## Ce qui n'a pas marché et comment je l'ai résolu
+
+| Problème | Cause | Résolution |
+|---|---|---|
+| C# Dev Kit exigeait le SDK .NET 10 | L'extension a été mise à jour et demande le SDK 10 pour elle-même | Installation du SDK 10 en parallèle du SDK 8. Le projet reste en `net8.0`, les SDK cohabitent |
+| `A using clause must precede all other elements` dans `Program.cs` | J'avais placé `using CinemaApp.Repositories;` au milieu du fichier | Déplacé tout en haut, avec les autres `using` |
+| `_context does not exist` dans `MovieController` | J'avais créé un second constructeur, alors que le contrôleur en avait déjà un avec `_db` | Un seul constructeur : le paramètre `repo` ajouté à celui qui existait |
+| `CS0122 : '_dbSet' is inaccessible due to its protection level` | Le champ était `private` dans `GenericRepository`, donc invisible pour `MovieRepository` | Champs passés en `protected` |
+| `Services/` vide sur GitHub | Git ne versionne pas les dossiers vides, et mes anciens services étaient dans `Models/services/` | Services déplacés dans `Services/` avec des interfaces |
+| `No DbContext named 'AppIdentityDbContext' was found` | La classe n'existait pas encore (étapes de mise en place incomplètes) | Création de `ApplicationUser`, `AppIdentityDbContext`, de la chaîne `DefaultConnection3` et de la migration |
+| La base `CinemaIdentityDb` introuvable dans l'extension SQL | La migration n'avait jamais été appliquée, et j'avais choisi « SQL Login » | `dotnet ef database update --context AppIdentityDbContext`, puis connexion en *Windows Authentication* |
+| Scaffolding Identity en échec (1) : « Install ... Microsoft.EntityFrameworkCore.Tools » | Le paquet n'était pas dans le projet | `dotnet add package Microsoft.EntityFrameworkCore.Tools --version 8.0.*` |
+| Scaffolding Identity en échec (2) : « `--userClass` cannot be used when using an existing DbContext » | Mon `AppIdentityDbContext` hérite déjà de `IdentityDbContext<ApplicationUser>` | Option `--userClass` retirée |
+| Commande du scaffolder coupée en deux : « ApplicationUser: command not found » | La commande avait été collée sur deux lignes | Relancée sur une seule ligne, avec les guillemets |
+| 9 avertissements de nullabilité dans `Register.cshtml.cs` | J'avais ajouté `#nullable enable` dans un fichier généré avec `#nullable disable` | Directive retirée et `City` déclaré sans `?` |
+| Q7 : redirection vers la connexion malgré une session administrateur | `UseAuthorization()` placé avant `UseAuthentication()` : l'utilisateur est vu comme anonyme | Ordre remis à `UseAuthentication()` puis `UseAuthorization()` (voir la Q7) |
+| Mot de passe de l'administrateur à ne pas versionner | Un secret dans le code ou dans `appsettings.json` serait visible dans Git | User Secrets, lus via `IConfiguration`, et `git grep` du mot de passe : aucun résultat |
+| Q5 : exception `A second operation was started on this context instance` | `MovieService` en singleton capturait un `DbContext` scoped | Retour à `AddScoped` (voir la Q5) |
+| Q10 : impossible de reproduire la double location par un simple test | La seconde requête arrivait après la première et voyait déjà « loué » | Pause de 500 ms entre la lecture et l'écriture, code de test supprimé après les captures |
+| Q11 : une location d'un autre client lisible en changeant l'URL | `[Authorize]` ne contrôle que l'authentification, pas la propriété de la ressource | Filtre `CustomerId` dans le service, réponse 404 |
